@@ -3,7 +3,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { useRouter } from "next/navigation";
 import ConfirmDialog from "@/components/ConfirmDialog";
-import { monogram } from "@/lib/badge";
+import { monogram, toneOf } from "@/lib/badge";
+import {
+  IconGrid, IconBook, IconUsers, IconLayers, IconUser, IconChart, IconSearch, IconMenu,
+  IconDownload, IconPlus, IconArrowRight, IconSparkle,
+} from "@/components/Icons";
 
 const EMPTY_FORM = {
   text: "",
@@ -1028,16 +1032,33 @@ export default function AdminPage() {
 
   return (
     <>
-      <div className="app-header">
-        <span className="dwg-tag mono">ADMIN PANEL</span>
-        <h1 className="serif">
-          {view === "dashboard" ? "Dashboard" : "Manage Questions"}
-        </h1>
-        <p>
-          {view === "dashboard"
-            ? "An at-a-glance view of the question bank. Switch to Subjects to add, edit, or remove content."
-            : "Create subjects, organize chapters, and add, edit or remove questions. Every change is saved to MongoDB."}
-        </p>
+      <div className="admin-hero">
+        <div>
+          <span className="dwg-tag">Admin panel</span>
+          <h1>
+            {view === "dashboard" ? "Dashboard" : view === "users" ? "Users" : "Manage questions"}
+          </h1>
+          <p>
+            {view === "dashboard"
+              ? "An at-a-glance view of the question bank and learners."
+              : view === "users"
+                ? "Account access and learning activity — authentication data is never shown."
+                : "Create subjects, organise chapters, and add, edit or remove questions. Every change is saved to MongoDB."}
+          </p>
+        </div>
+        {view !== "users" && (
+          <button
+            className="btn grad"
+            onClick={() => {
+              setView("subjects");
+              setNewSubjectOpen(true);
+              setSidebarOpen(true);
+            }}
+          >
+            <IconPlus size={16} />
+            New subject
+          </button>
+        )}
       </div>
 
       <div
@@ -1051,6 +1072,7 @@ export default function AdminPage() {
           className={view === "dashboard" ? "active" : ""}
           onClick={() => setView("dashboard")}
         >
+          <IconGrid size={16} />
           Dashboard
         </button>
         <button
@@ -1059,6 +1081,7 @@ export default function AdminPage() {
           className={view === "subjects" ? "active" : ""}
           onClick={() => setView("subjects")}
         >
+          <IconBook size={16} />
           Subjects
         </button>
         <button
@@ -1067,45 +1090,67 @@ export default function AdminPage() {
           className={view === "users" ? "active" : ""}
           onClick={() => setView("users")}
         >
+          <IconUsers size={16} />
           Users
         </button>
       </div>
 
       <div className="admin-overview">
         <div className="stat-chip">
-          <div className="num serif">{overview.totalSubjects}</div>
-          <div className="lab mono">Subjects</div>
+          <span className="stat-icon"><IconBook /></span>
+          <div className="stat-body">
+            <div className="num">{overview.totalSubjects}</div>
+            <div className="lab">Subjects</div>
+          </div>
         </div>
         <div className="stat-chip">
-          <div className="num serif">{overview.totalSubtopics}</div>
-          <div className="lab mono">Chapters</div>
+          <span className="stat-icon teal"><IconLayers /></span>
+          <div className="stat-body">
+            <div className="num">{overview.totalSubtopics}</div>
+            <div className="lab">Chapters</div>
+          </div>
         </div>
         <div className="stat-chip">
-          <div className="num serif">{overview.totalQuestions}</div>
-          <div className="lab mono">Questions</div>
+          <span className="stat-icon amber"><IconSparkle /></span>
+          <div className="stat-body">
+            <div className="num">{overview.totalQuestions.toLocaleString()}</div>
+            <div className="lab">Questions</div>
+          </div>
         </div>
         {dashStats ? (
           <div className="stat-chip">
-            <div className="num serif">{dashStats.totalUsers}</div>
-            <div className="lab mono">Users</div>
+          <span className="stat-icon green"><IconUsers /></span>
+          <div className="stat-body">
+            <div className="num">{dashStats.totalUsers}</div>
+            <div className="lab">Users</div>
           </div>
+        </div>
         ) : (
           <div className="stat-chip">
-            <div className="num serif">{overview.totalGroups}</div>
-            <div className="lab mono">Apps Covered</div>
+          <span className="stat-icon green"><IconGrid /></span>
+          <div className="stat-body">
+            <div className="num">{overview.totalGroups}</div>
+            <div className="lab">Apps covered</div>
           </div>
+        </div>
         )}
         {dashStats && (
           <div className="stat-chip">
-            <div className="num serif">{dashStats.activeUsers}</div>
-            <div className="lab mono">Active · 30d</div>
+          <span className="stat-icon"><IconChart /></span>
+          <div className="stat-body">
+            <div className="num">{dashStats.activeUsers}</div>
+            <div className="lab">Active · 30 days</div>
           </div>
+        </div>
         )}
         {dashStats && (
           <div className="stat-chip">
-            <div className="num serif">{dashStats.inactiveUsers}</div>
-            <div className="lab mono">No activity</div>
+          <span className="stat-icon amber"><IconUser /></span>
+          <div className="stat-body">
+            <div className="num">{dashStats.inactiveUsers}</div>
+            <div className="lab">No activity</div>
           </div>
+        </div>
         )}
       </div>
 
@@ -1123,9 +1168,10 @@ export default function AdminPage() {
       )}
 
       {view === "dashboard" && (
-        <div className="dwg-card">
-          <div className="admin-panel-sub" style={{ marginBottom: 14 }}>
-            RECENTLY UPDATED SUBJECTS
+        <div className="dash-grid">
+        <div className="admin-panel">
+          <div className="admin-panel-head" style={{ marginBottom: 10 }}>
+            <h2 className="admin-panel-title" style={{ fontSize: 18 }}>Recently updated</h2>
           </div>
           {!dashStats ? (
             <div style={{ display: "grid", gap: 8 }}>
@@ -1145,7 +1191,7 @@ export default function AdminPage() {
                   className="recent-item"
                   onClick={() => goToSubjects(s.id)}
                 >
-                  <span className="mono-badge sm">{monogram(s.title)}</span>
+                  <span className="cat-icon" style={{ "--tone": toneOf(s.title), width: 38, height: 38, borderRadius: 11, fontSize: 12 }}>{monogram(s.title)}</span>
                   <span className="sli-text">
                     <span className="sli-title">{s.title}</span>
                     <span className="sli-meta">
@@ -1153,7 +1199,7 @@ export default function AdminPage() {
                       {timeAgo(s.updatedAt)}
                     </span>
                   </span>
-                  <span className="recent-arrow">→</span>
+                  <IconArrowRight className="recent-arrow" size={16} />
                 </button>
               ))}
             </div>
@@ -1165,18 +1211,60 @@ export default function AdminPage() {
           <div className="admin-divider" />
           <div className="btn-row" style={{ marginTop: 0 }}>
             <button className="btn small" onClick={() => goToSubjects()}>
-              Manage Subjects
+              Manage subjects
             </button>
             <button
               className="btn small secondary"
               onClick={() => {
                 setView("subjects");
                 setNewSubjectOpen(true);
+                setSidebarOpen(true);
               }}
             >
-              + New Subject
+              <IconPlus size={14} /> New subject
             </button>
           </div>
+        </div>
+        <div className="admin-panel">
+          <div className="admin-panel-head" style={{ marginBottom: 16 }}>
+            <h2 className="admin-panel-title" style={{ fontSize: 18 }}>Question bank</h2>
+            <span className="badge neutral">{overview.totalQuestions.toLocaleString()} total</span>
+          </div>
+          <div className="dist-list">
+            {GROUP_ORDER.map((g) => {
+              const list = cats.filter((c) => c.group === g);
+              const qs = list.reduce((a, c) => a + totalQuestionsOf(c), 0);
+              const pct = overview.totalQuestions ? Math.round((qs / overview.totalQuestions) * 100) : 0;
+              return (
+                <div key={g} className="dist-row">
+                  <div className="dl-top">
+                    {GROUP_LABELS[g] || g}
+                    <span>{list.length} subjects · {qs.toLocaleString()} Qs</span>
+                  </div>
+                  <div className="dist-bar"><i style={{ width: pct + "%" }} /></div>
+                </div>
+              );
+            })}
+          </div>
+          <div className="admin-divider" />
+          <div className="admin-panel-sub" style={{ marginBottom: 8 }}>LARGEST SUBJECTS</div>
+          <div className="top-subjects">
+            {[...cats]
+              .sort((a, b) => totalQuestionsOf(b) - totalQuestionsOf(a))
+              .slice(0, 5)
+              .map((c) => (
+                <button key={c.id} className="recent-item" onClick={() => goToSubjects(c.id)}>
+                  <span className="cat-icon" style={{ "--tone": toneOf(c.title), width: 34, height: 34, borderRadius: 10, fontSize: 11 }}>{monogram(c.title)}</span>
+                  <span className="sli-text">
+                    <span className="sli-title">{c.title}</span>
+                    <span className="sli-meta">{c.subcats.length} chapters · {totalQuestionsOf(c).toLocaleString()} Qs</span>
+                  </span>
+                  <IconArrowRight className="recent-arrow" size={16} />
+                </button>
+              ))}
+            {cats.length === 0 && <div className="empty-note" style={{ padding: 12 }}>No subjects yet.</div>}
+          </div>
+        </div>
         </div>
       )}
 
@@ -1200,7 +1288,7 @@ export default function AdminPage() {
               className="searchbar filter-search"
               style={{ marginBottom: 0 }}
             >
-              <span className="icon mono">SEARCH</span>
+              <IconSearch />
               <input
                 aria-label="Search users"
                 placeholder="Search name or email…"
@@ -1249,7 +1337,7 @@ export default function AdminPage() {
                       <tr key={item.id}>
                         <td>
                           <div className="user-cell">
-                            <span className="mono-badge sm">
+                            <span className="avatar">
                               {monogram(item.name || item.email)}
                             </span>
                             <span className="sli-text">
@@ -1327,7 +1415,7 @@ export default function AdminPage() {
                   className="btn small"
                   onClick={() => setNewSubjectOpen((o) => !o)}
                 >
-                  {newSubjectOpen ? "Cancel" : "+ New"}
+                  {newSubjectOpen ? "Cancel" : <><IconPlus size={14} /> New</>}
                 </button>
                 <button
                   className="sidebar-close"
@@ -1400,16 +1488,7 @@ export default function AdminPage() {
             )}
 
             <div className="admin-search">
-              <span
-                className="mono"
-                style={{
-                  fontSize: 10.5,
-                  color: "var(--muted)",
-                  letterSpacing: ".06em",
-                }}
-              >
-                SEARCH
-              </span>
+              <IconSearch size={16} />
               <input
                 placeholder="Search subjects…"
                 value={sidebarSearch}
@@ -1479,7 +1558,10 @@ export default function AdminPage() {
                               className={`subject-list-item ${selectedId === c.id ? "active" : ""}`}
                               onClick={() => guardedNav(() => loadCat(c.id))}
                             >
-                              <span className="mono-badge sm">
+                              <span
+                                className="cat-icon"
+                                style={{ "--tone": toneOf(c.title), width: 34, height: 34, borderRadius: 10, fontSize: 11, boxShadow: "none" }}
+                              >
                                 {monogram(c.title)}
                               </span>
                               <span className="sli-text">
@@ -1561,14 +1643,15 @@ export default function AdminPage() {
               className="btn small secondary sidebar-toggle"
               onClick={() => setSidebarOpen(true)}
             >
-              ☰ Subjects
+              <IconMenu size={16} /> Subjects
+              {editCat ? ` · ${editCat.title}` : ""}
             </button>
             {!editCat && (
-              <div className="dwg-card">
-                <div className="empty-note">
-                  Select a subject from the list, or create a new one, to start
-                  managing its questions.
-                </div>
+              <div className="empty-state" style={{ padding: "56px 20px" }}>
+                <IconBook size={30} />
+                <b>Pick a subject to manage</b>
+                Select a subject from the list, or create a new one, to start
+                managing its chapters and questions.
               </div>
             )}
 
@@ -1617,7 +1700,7 @@ export default function AdminPage() {
                       className="btn small secondary"
                       onClick={() => exportSubject(editCat)}
                     >
-                      ⭳ Export JSON
+                      <IconDownload size={15} /> Export JSON
                     </button>
                   </div>
 
@@ -1801,7 +1884,7 @@ export default function AdminPage() {
                         <option value="za">Sort: Z–A</option>
                       </select>
                       <button className="btn small" onClick={openAddModal}>
-                        + Add Question
+                        <IconPlus size={14} /> Add question
                       </button>
                     </div>
                     <div className="admin-hint">

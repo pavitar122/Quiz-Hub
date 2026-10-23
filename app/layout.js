@@ -3,21 +3,31 @@ import { AuthProvider } from "@/context/AuthContext";
 import Navbar from "@/components/Navbar";
 import RegisterSW from "@/components/RegisterSW";
 import SplashScreen from "@/components/SplashScreen";
+import { Plus_Jakarta_Sans, JetBrains_Mono } from "next/font/google";
+
+// Self-hosted at build time by next/font: no third-party request, no
+// render-blocking stylesheet, and no layout shift when the font arrives.
+const jakarta = Plus_Jakarta_Sans({ subsets: ["latin"], weight: ["400", "500", "600", "700", "800"], variable: "--font-jakarta", display: "swap" });
+const jbMono = JetBrains_Mono({ subsets: ["latin"], weight: ["500", "600"], variable: "--font-jbmono", display: "swap" });
 
 // Runs synchronously before first paint so the dark/light theme is applied
-// immediately instead of flashing the default theme and then switching
-// (previously Navbar set this class in a useEffect, which only runs after
-// the first paint — a visible flash + a layout/color repaint on every load).
-const THEME_INIT_SCRIPT = `(function(){try{
+// immediately instead of flashing the default theme and then switching.
+// It also decides whether the intro animation plays: once per browser
+// session, never with reduced motion. Skipping is a class on <html>, so the
+// server-rendered intro is hidden before it can ever paint.
+const BOOT_SCRIPT = `(function(){try{
+  var d=document.documentElement;
   var saved = localStorage.getItem("theme");
   var dark = saved ? saved === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
-  if (dark) document.documentElement.classList.add("dark");
-}catch(e){}})();`;
-const FONT_LOAD_SCRIPT = `(function(){var l=document.createElement("link");l.rel="stylesheet";l.href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap";document.head.appendChild(l);})();`;
+  if (dark) d.classList.add("dark");
+  var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduce || sessionStorage.getItem("qh-intro-shown") === "1") d.classList.add("intro-skip");
+  else sessionStorage.setItem("qh-intro-shown","1");
+}catch(e){document.documentElement.classList.add("intro-skip");}})();`;
 
 export const metadata = {
-  title: "Civil Engineering Quiz Hub",
-  description: "Practice & Review — Civil Engineering Objective Questions",
+  title: "Quiz Hub — Civil Engineering Practice",
+  description: "Practice, test and listen — civil engineering objective questions with progress sync.",
   applicationName: "Quiz Hub",
   manifest: "/manifest.json",
   appleWebApp: {
@@ -31,7 +41,7 @@ export const metadata = {
   icons: {
     icon: [
       { url: "/favicon.ico", sizes: "any" },
-      { url: "/icons/favicon-16.png", sizes: "16x16", type: "image/png" },
+      { url: "/icons/logo.svg", type: "image/svg+xml" },
       { url: "/icons/favicon-32.png", sizes: "32x32", type: "image/png" },
       { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
       { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
@@ -44,36 +54,28 @@ export const metadata = {
 export const viewport = {
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: dark)", color: "#0C2E4E" },
-    { media: "(prefers-color-scheme: light)", color: "#F1EDE1" },
+    { media: "(prefers-color-scheme: dark)", color: "#0a0e1a" },
+    { media: "(prefers-color-scheme: light)", color: "#f5f6fb" },
   ],
 };
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
-        {/* Open the connection to the font host immediately instead of
-            waiting for the stylesheet to be parsed — shaves off a round
-            trip before font download can even start. */}
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <script dangerouslySetInnerHTML={{ __html: FONT_LOAD_SCRIPT }} />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
         <meta name="apple-mobile-web-app-title" content="Quiz Hub" />
-        {/* Applies the saved theme before first paint — avoids a flash of
-            the wrong theme and the repaint that used to happen once
-            Navbar's effect ran after mount. */}
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: BOOT_SCRIPT }} />
       </head>
-      <body>
+      <body className={`${jakarta.variable} ${jbMono.variable}`}>
         <SplashScreen />
         <AuthProvider>
           <Navbar />
-          <div id="app">{children}</div>
+          <main id="app">{children}</main>
         </AuthProvider>
         <RegisterSW />
       </body>

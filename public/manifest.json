@@ -8,8 +8,8 @@
   "display": "standalone",
   "display_override": ["window-controls-overlay", "standalone", "browser"],
   "orientation": "portrait-primary",
-  "background_color": "#081F38",
-  "theme_color": "#0C2E4E",
+  "background_color": "#0A0E1A",
+  "theme_color": "#5B4CF5",
   "lang": "en",
   "dir": "ltr",
   "launch_handler": {

@@ -2,14 +2,14 @@
 
 Converted from the original static HTML quiz app to a full-stack **Next.js 14 (App Router)** application with **MongoDB** backend, authentication, cloud progress sync, and an Admin panel. Questions, users, and progress are all stored in MongoDB (see "How Questions Are Stored" below — this replaced the earlier JSON-file-on-disk approach).
 
-UI is kept clean, simple and faithful to the original cyanotype/diazo blueprint theme, with registration marks, title block, and card styling.
+UI: Design System v4 (`app/globals.css`) — light/dark themes, gradient brand, intro animation, and layouts tuned for phone, tablet and laptop. Logo glyph: Lucide "graduation-cap" (ISC) — see `public/brand/CREDITS.md`.
 
 ## Stack
 - Next.js 14 + React 18 (App Router, client + server components)
 - MongoDB + Mongoose
 - JWT (httpOnly cookie) + bcryptjs for auth
 - MongoDB `Category` collection for questions (see `lib/questions.js`) — an earlier fs/JSON approach was fully replaced by this
-- CSS preserved from `css/styles.css` → `app/globals.css`
+- Fonts self-hosted via `next/font` (Plus Jakarta Sans, JetBrains Mono)
 
 ## Folder Structure
 ```
@@ -17,7 +17,7 @@ quiz-app/
 ├── app/
 │   ├── layout.js               Root layout + AuthProvider + Navbar
 │   ├── page.js                 Home — app switcher, search, filter, subject grid
-│   ├── globals.css             Cyanotype/Diazo theme (from css/styles.css)
+│   ├── globals.css             Design system v4 (tokens, components, responsive)
 │   ├── auth/
 │   │   ├── login/page.js
 │   │   └── signup/page.js
@@ -36,11 +36,9 @@ quiz-app/
 ├── models/
 │   ├── User.js                 {name,email,passwordHash,role}
 │   └── Progress.js             {userId, bestScores, bookmarks, missCounts, mastery, stats, hiddenCategories}
-├── components/Navbar.js
+├── components/               Navbar, Logo, Icons, SplashScreen (intro), AuthShell, dialogs
+├── hooks/useListenPlayer.js  Listen & Learn engine (cloud TTS or device voice)
 ├── context/AuthContext.js
-├── css/styles.css              Original stylesheet (kept for reference)
-├── js/app.js                   Original app logic (kept for reference)
-├── index.html                  Original entry (kept for reference)
 ├── .env.example
 └── .env.local
 ```

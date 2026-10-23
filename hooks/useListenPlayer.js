@@ -7,12 +7,23 @@ import { getListenSegments } from "@/lib/speech-format";
 //
 // Cloud mode (a TTS provider is configured server-side): every section is
 // fetched from /api/tts as immutable MP3 (browser + server caches make
-// repeats free) and played through HTMLAudioElement — identical voices on
-// every device, reliable pause/resume, no 15-second Chrome cutoffs.
+// repeats free) and played through ONE shared HTMLAudioElement. That element
+// is created and "unlocked" inside the user's tap, which is what iPad/iPhone
+// Safari require — a fresh `new Audio()` created after an async fetch is
+// blocked by their autoplay policy.
 //
 // Fallback mode (no provider configured): the browser SpeechSynthesis engine
-// pinned to the two best available Indian-English device voices, with the
-// hardened cancel/resume pipeline (heartbeat, intentional-cancel handling).
+// pinned to the two best available Indian-English device voices. Tablets and
+// phones need extra care here:
+//   - Chrome garbage-collects utterances that nothing references, and then
+//     `onend` never fires → we keep the live utterance in a ref.
+//   - Android often drops `onend` anyway, or never starts after a cancel() →
+//     a watchdog polls `speechSynthesis.speaking` and advances / retries.
+//   - Android treats pause() as a hard stop, so the desktop "keep-alive"
+//     pause/resume heartbeat is only used for desktop network voices.
+//   - iOS only allows the first speak() inside a gesture → primed on tap.
+//   - The screen sleeping stops device speech → a screen wake lock is held
+//     while playing.
 //
 // Concurrency model: every user action bumps runIdRef, invalidating any
 // in-flight async chain from the previous action; intentRef tracks whether
@@ -20,6 +31,16 @@ import { getListenSegments } from "@/lib/speech-format";
 
 const SPEEDS = [1, 1.5, 2, 2.5, 3];
 const CLOUD_AUDIO_CACHE_MAX = 150;
+const SILENT_WAV =
+  "data:audio/wav;base64,UklGRsQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YaAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+
+function detectPlatform() {
+  if (typeof navigator === "undefined") return { isAndroid: false, isIOS: false, isMobile: false };
+  const ua = navigator.userAgent || "";
+  const isAndroid = /Android/i.test(ua);
+  const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  return { isAndroid, isIOS, isMobile: isAndroid || isIOS || /Mobi|Tablet/i.test(ua) };
+}
 
 // ---- module-level cloud audio cache (survives navigation within a session) ----
 const audioUrlCache = new Map(); // "voice|text" -> objectURL
@@ -52,16 +73,11 @@ async function loadSegmentAudio(text, voice) {
       const data = await res.json().catch(() => ({}));
       const err = new Error(data?.error || "No cloud voice provider configured");
       // Only a "no provider configured" response (X-TTS-Fallback) silently
-      // degrades to device voices; provider failures (5xx/4xx) surface as
-      // retryable errors instead.
+      // degrades to device voices; provider failures surface as retryable.
       err.fallback = res.headers.get("X-TTS-Fallback") === "1";
-      if (!err.fallback) err.isUserFacing = true;
       throw err;
     }
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      throw new Error(data?.error || `Speech service error (${res.status})`);
-    }
+    if (!res.ok) throw new Error(`Speech service error (${res.status})`);
     const url = URL.createObjectURL(await res.blob());
     cacheObjectUrl(key, url);
     return url;
@@ -72,19 +88,22 @@ async function loadSegmentAudio(text, voice) {
 }
 
 // ---- SpeechSynthesis fallback: pin the two best Indian-English device voices ----
+const normLang = (v) => String(v?.lang || "").replace("_", "-").toLowerCase();
+
 function curateFallbackVoices() {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return { female: null, male: null, any: null };
   const all = window.speechSynthesis.getVoices() || [];
   if (all.length === 0) return { female: null, male: null, any: null };
-  const en = all.filter((v) => v.lang.toLowerCase().startsWith("en"));
+  const en = all.filter((v) => normLang(v).startsWith("en"));
   const pool = en.length ? en : all;
   const score = (v) => {
     const s = `${v.name} ${v.voiceURI}`.toLowerCase();
+    const lang = normLang(v);
     let sc = 0;
-    if (v.lang.toLowerCase() === "en-in") sc += 10;
+    if (lang === "en-in") sc += 10;
     else if (/india/.test(s)) sc += 8;
-    else if (v.lang.toLowerCase() === "en-gb") sc += 3;
-    else if (v.lang.toLowerCase() === "en-us") sc += 2;
+    else if (lang === "en-gb") sc += 3;
+    else if (lang === "en-us") sc += 2;
     if (v.localService) sc += 1;
     return sc;
   };
@@ -100,7 +119,11 @@ function curateFallbackVoices() {
   };
 }
 
-const PHASE_INDEX = { question: 0, options: 1, answer: 2, expl: 3 };
+// rough spoken duration, used only by the fallback watchdog
+function estimateSpeechMs(text, rate) {
+  const words = text.split(/\s+/).filter(Boolean).length;
+  return (words / (2.5 * Math.max(1, rate || 1))) * 1000 + 1500;
+}
 
 export function useListenPlayer({ queue, initialPrefs }) {
   const [provider, setProvider] = useState(undefined); // undefined = probing, null = fallback
@@ -122,14 +145,21 @@ export function useListenPlayer({ queue, initialPrefs }) {
   const queueRef = useRef(queue);
   const posRef = useRef({ q: 0, seg: 0 });        // what plays next
   const lastSegRef = useRef({ q: 0, seg: 0 });    // section currently being spoken
-  const audioRef = useRef(null);
+  const sharedAudioRef = useRef(null);  // the one <audio> unlocked inside a tap
+  const audioUnlockedRef = useRef(false);
+  const audioRef = useRef(null);        // shared audio while it is the active source
   const gapTimerRef = useRef(null);
   const midSegmentRef = useRef(false);  // paused mid-audio (cloud): resume continues it
   const heartbeatRef = useRef(null);
-  const cancelledRef = useRef(false);
+  const watchdogRef = useRef(null);
+  const utterRef = useRef(null);        // keeps the live utterance from being GC'd
+  const synthPrimedRef = useRef(false);
   const previewAudioRef = useRef(null);
   const fallbackVoicesRef = useRef({ female: null, male: null, any: null });
+  const platformRef = useRef({ isAndroid: false, isIOS: false, isMobile: false });
+  const wakeLockRef = useRef(null);
 
+  useEffect(() => { platformRef.current = detectPlatform(); }, []);
   useEffect(() => { queueRef.current = queue; }, [queue]);
   useEffect(() => { voiceRef.current = voice; }, [voice]);
   useEffect(() => { rateRef.current = rate; }, [rate]);
@@ -161,24 +191,62 @@ export function useListenPlayer({ queue, initialPrefs }) {
     if (provider !== null) return; // only needed in fallback mode
     loadFallbackVoices();
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.onvoiceschanged = loadFallbackVoices;
+      const synth = window.speechSynthesis;
+      synth.addEventListener?.("voiceschanged", loadFallbackVoices);
       const t1 = setTimeout(loadFallbackVoices, 400);
-      const t2 = setTimeout(loadFallbackVoices, 1200);
-      return () => { clearTimeout(t1); clearTimeout(t2); window.speechSynthesis.onvoiceschanged = null; };
+      const t2 = setTimeout(loadFallbackVoices, 1500);
+      return () => { clearTimeout(t1); clearTimeout(t2); synth.removeEventListener?.("voiceschanged", loadFallbackVoices); };
     }
   }, [provider, loadFallbackVoices]);
+
+  // ---------- media unlock (must run synchronously inside a tap) ----------
+  const unlockMedia = () => {
+    if (typeof window === "undefined") return;
+    if (!sharedAudioRef.current) {
+      const a = new Audio();
+      a.preload = "auto";
+      a.setAttribute("playsinline", "true");
+      a.setAttribute("webkit-playsinline", "true");
+      sharedAudioRef.current = a;
+    }
+    if (modeRef.current === "cloud" && !audioUnlockedRef.current) {
+      const a = sharedAudioRef.current;
+      try {
+        a.src = SILENT_WAV;
+        const p = a.play();
+        audioUnlockedRef.current = true;
+        if (p && p.catch) p.catch(() => {});
+      } catch {}
+    }
+    const synth = window.speechSynthesis;
+    if (synth && modeRef.current !== "cloud") {
+      try { if (synth.paused) synth.resume(); } catch {}
+      if (!synthPrimedRef.current) {
+        try {
+          const u = new SpeechSynthesisUtterance(" ");
+          u.volume = 0;
+          synth.speak(u);
+          synthPrimedRef.current = true;
+        } catch {}
+      }
+    }
+  };
 
   // ---------- low-level cancellation ----------
   const clearGapTimer = () => {
     if (gapTimerRef.current) { clearTimeout(gapTimerRef.current); gapTimerRef.current = null; }
+  };
+  const clearWatchdog = () => {
+    if (watchdogRef.current) { clearInterval(watchdogRef.current); watchdogRef.current = null; }
   };
   const stopHeartbeat = () => {
     if (heartbeatRef.current) { clearInterval(heartbeatRef.current); heartbeatRef.current = null; }
   };
   const startHeartbeat = () => {
     stopHeartbeat();
-    // Chrome silently stops network SpeechSynthesis after ~15s; a pause+resume
-    // poke keeps the engine alive for long option/explanation text.
+    // Desktop Chrome silently stops *network* voices after ~15s; a pause +
+    // resume poke keeps them alive. Never on Android/iOS: there pause() is a
+    // hard stop and would cut the explanation off mid-sentence.
     heartbeatRef.current = setInterval(() => {
       const synth = typeof window !== "undefined" ? window.speechSynthesis : null;
       if (synth?.speaking && !synth.paused) {
@@ -188,14 +256,16 @@ export function useListenPlayer({ queue, initialPrefs }) {
   };
   const cancelAudioOnly = () => {
     const a = audioRef.current;
-    if (a) { a.onended = null; a.onerror = null; a.pause(); }
+    if (a) { a.onended = null; a.onerror = null; try { a.pause(); } catch {} }
     audioRef.current = null;
     midSegmentRef.current = false;
   };
   const cancelSynthOnly = () => {
-    cancelledRef.current = true;
     stopHeartbeat();
-    if (typeof window !== "undefined" && window.speechSynthesis) window.speechSynthesis.cancel();
+    clearWatchdog();
+    if (typeof window !== "undefined" && window.speechSynthesis) {
+      try { window.speechSynthesis.cancel(); } catch {}
+    }
   };
   const cancelAll = () => {
     runIdRef.current++;
@@ -209,11 +279,113 @@ export function useListenPlayer({ queue, initialPrefs }) {
     return () => {
       cancelAll();
       if (previewAudioRef.current) { previewAudioRef.current.pause(); previewAudioRef.current = null; }
+      if (wakeLockRef.current) { wakeLockRef.current.release().catch(() => {}); wakeLockRef.current = null; }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // ---------- core speaking chain ----------
+  const playFromRef = useRef(null);
+
+  // after a section finishes: its silence gap, then the next section
+  const afterSegment = useCallback((q, seg, myRun) => {
+    const list = queueRef.current;
+    if (!list?.[q]) return;
+    const segs = getListenSegments(list[q], q, { includeOptions: speakOptionsRef.current });
+    const gap = segs[seg]?.gap ?? 300;
+    clearGapTimer();
+    gapTimerRef.current = setTimeout(() => playFromRef.current?.(q, seg + 1, myRun), gap);
+  }, []);
+
+  const speakDevice = useCallback((text, q, seg, myRun, attempt = 0) => {
+    const synth = window.speechSynthesis;
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.rate = Math.min(3, Math.max(1, rateRef.current));
+    const pinned = fallbackVoicesRef.current?.[voiceRef.current] || fallbackVoicesRef.current?.any;
+    if (pinned) {
+      utter.voice = pinned;
+      utter.lang = pinned.lang ? pinned.lang.replace("_", "-") : "en-IN";
+      // subtle pitch shaping keeps the two options distinguishable even when
+      // the device only exposes one underlying engine voice
+      utter.pitch = voiceRef.current === "male" ? 0.9 : 1.05;
+    } else {
+      utter.lang = "en-IN";
+    }
+    utter.volume = 1;
+    utterRef.current = utter;
+
+    let started = false;
+    let finished = false;
+    let idleTicks = 0;
+    const startedAt = Date.now();
+    const ceiling = estimateSpeechMs(text, utter.rate) * 2.5 + 10000;
+    const stale = () => runIdRef.current !== myRun || !intentRef.current;
+
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      clearWatchdog();
+      stopHeartbeat();
+      if (stale()) return;
+      afterSegment(q, seg, myRun);
+    };
+    const failOrRetry = (msg) => {
+      if (finished) return;
+      finished = true;
+      clearWatchdog();
+      stopHeartbeat();
+      if (stale()) return;
+      if (attempt < 1) {
+        try { synth.cancel(); } catch {}
+        setTimeout(() => { if (!stale()) speakDevice(text, q, seg, myRun, attempt + 1); }, 250);
+        return;
+      }
+      setError(msg);
+      setStatus("error");
+    };
+
+    utter.onstart = () => { started = true; };
+    utter.onend = finish;
+    utter.onerror = (ev) => {
+      if (stale()) { finished = true; clearWatchdog(); return; }
+      failOrRetry(ev?.error === "not-allowed"
+        ? "Tap Play to allow speech on this device."
+        : "Device speech stopped unexpectedly. Tap Retry to continue.");
+    };
+
+    setStatus("playing");
+    // Chrome can drop a speak() issued right after cancel(); brief kickoff delay.
+    setTimeout(() => {
+      if (stale()) return;
+      try { if (synth.paused) synth.resume(); } catch {}
+      const plat = platformRef.current;
+      if (!plat.isMobile && pinned && !pinned.localService) startHeartbeat();
+      synth.speak(utter);
+
+      // Watchdog: covers engines that never fire onend (common on Android
+      // tablets) or that silently ignore the speak() call.
+      clearWatchdog();
+      watchdogRef.current = setInterval(() => {
+        if (finished) { clearWatchdog(); return; }
+        if (stale()) { clearWatchdog(); return; }
+        const elapsed = Date.now() - startedAt;
+        const busy = synth.speaking || synth.pending;
+        if (!started && synth.speaking) started = true; // engines that skip onstart
+        if (started && !busy) {
+          idleTicks++;
+          if (idleTicks >= 2) finish();
+          return;
+        }
+        idleTicks = 0;
+        if (!started && elapsed > 6000) {
+          failOrRetry("This device's speech engine isn't responding. Tap Retry, or check Text-to-speech in the device settings.");
+          return;
+        }
+        if (elapsed > ceiling) finish();
+      }, 450);
+    }, 130);
+  }, [afterSegment]);
+
   const playFrom = useCallback((q, seg, myRun) => {
     const list = queueRef.current;
     if (!list || list.length === 0) return;
@@ -230,10 +402,9 @@ export function useListenPlayer({ queue, initialPrefs }) {
     const segs = getListenSegments(list[q], q, { includeOptions: speakOptionsRef.current });
     if (seg >= segs.length) {
       // question complete → short pause → auto-advance
-      setPhase("idle");
       posRef.current = { q: q + 1, seg: 0 };
       clearGapTimer();
-      gapTimerRef.current = setTimeout(() => playFrom(q + 1, 0, myRun), 600);
+      gapTimerRef.current = setTimeout(() => playFromRef.current?.(q + 1, 0, myRun), 600);
       return;
     }
     const segDef = segs[seg];
@@ -241,27 +412,28 @@ export function useListenPlayer({ queue, initialPrefs }) {
     lastSegRef.current = { q, seg };            // what is speaking right now
     setQIdx(q);
     setPhase(segDef.key);
-    setStatus("loading");
-
-    const gapThenNext = () => {
-      clearGapTimer();
-      gapTimerRef.current = setTimeout(() => playFrom(q, seg + 1, myRun), segDef.gap);
-    };
 
     if (modeRef.current === "cloud") {
+      setStatus("loading");
       (async () => {
         try {
           const url = await loadSegmentAudio(segDef.text, voiceRef.current);
           if (runIdRef.current !== myRun || !intentRef.current) return;
-          const a = new Audio(url);
-          a.preload = "auto";
-          a.setAttribute("playsinline", "true");
-          a.setAttribute("webkit-playsinline", "true");
+          if (!sharedAudioRef.current) {
+            const fresh = new Audio();
+            fresh.setAttribute("playsinline", "true");
+            sharedAudioRef.current = fresh;
+          }
+          const a = sharedAudioRef.current;
+          a.onended = null;
+          a.onerror = null;
+          a.src = url;
+          a.defaultPlaybackRate = rateRef.current;
           a.playbackRate = rateRef.current;
           a.onended = () => {
             if (runIdRef.current !== myRun || !intentRef.current) return;
             a.onended = null;
-            gapThenNext();
+            afterSegment(q, seg, myRun);
           };
           a.onerror = () => {
             if (runIdRef.current !== myRun || !intentRef.current) return;
@@ -277,10 +449,12 @@ export function useListenPlayer({ queue, initialPrefs }) {
             // provider disappeared — degrade gracefully to device voices
             modeRef.current = "fallback";
             setProvider(null);
-            playFrom(q, seg, myRun);
+            playFromRef.current?.(q, seg, myRun);
             return;
           }
-          setError(e?.message || "Could not reach the speech service.");
+          setError(e?.name === "NotAllowedError"
+            ? "Your browser blocked audio. Tap Retry to start playback."
+            : e?.message || "Could not reach the speech service.");
           setStatus("error");
         }
       })();
@@ -289,57 +463,14 @@ export function useListenPlayer({ queue, initialPrefs }) {
 
     // ---- fallback: SpeechSynthesis ----
     if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-      setError("Speech is not supported in this browser.");
+      setError("Speech is not supported in this browser. Try Chrome, Edge or Safari.");
       setStatus("error");
       return;
     }
     cancelAudioOnly();
-    const synth = window.speechSynthesis;
-    const utter = new SpeechSynthesisUtterance(segDef.text);
-    utter.rate = Math.min(3, Math.max(1, rateRef.current));
-    const pinned = fallbackVoicesRef.current?.[voiceRef.current] || fallbackVoicesRef.current?.any;
-    if (pinned) {
-      utter.voice = pinned;
-      utter.lang = pinned.lang || "en-IN";
-      // subtle pitch shaping keeps the two options distinguishable even when
-      // the device only exposes one underlying engine voice
-      utter.pitch = voiceRef.current === "male" ? 0.9 : 1.05;
-    } else {
-      utter.lang = "en-IN";
-    }
-    utter.volume = 1;
-    utter.onend = () => {
-      stopHeartbeat();
-      if (runIdRef.current !== myRun || !intentRef.current) return;
-      gapThenNext();
-    };
-    utter.onerror = (ev) => {
-      stopHeartbeat();
-      if (runIdRef.current !== myRun || !intentRef.current) return;
-      if (cancelledRef.current) return; // intentional stop/pause/skip
-      const retryable = ["network", "synthesis-failed", "synthesis-unavailable", "voice-unavailable", "audio-busy"];
-      if (retryable.includes(ev?.error)) {
-        try { synth.cancel(); } catch {}
-        const retryUtt = new SpeechSynthesisUtterance(segDef.text);
-        retryUtt.rate = utter.rate;
-        retryUtt.lang = "en-IN";
-        retryUtt.onend = utter.onend;
-        utter.onerror = utter.onerror;
-        startHeartbeat();
-        synth.speak(retryUtt);
-      } else {
-        setError("Device speech failed. Tap Retry to try again.");
-        setStatus("error");
-      }
-    };
-    setStatus("playing");
-    // Chrome can drop a speak() immediately after cancel(); brief kickoff delay.
-    setTimeout(() => {
-      if (runIdRef.current !== myRun || !intentRef.current) return;
-      startHeartbeat();
-      synth.speak(utter);
-    }, 130);
-  }, []);
+    speakDevice(segDef.text, q, seg, myRun);
+  }, [afterSegment, speakDevice]);
+  playFromRef.current = playFrom;
 
   const startPlaying = useCallback((q, seg) => {
     cancelAll();
@@ -351,24 +482,33 @@ export function useListenPlayer({ queue, initialPrefs }) {
       if (runIdRef.current !== myRun || !intentRef.current) return;
       playFrom(q, seg, myRun);
     }, 30);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playFrom]);
 
   // ---------- controls ----------
   const play = useCallback(() => {
+    unlockMedia();
     setError(null);
     if (status === "paused" && modeRef.current === "cloud" && midSegmentRef.current && audioRef.current) {
-      // resume exactly where the audio paused
+      // resume exactly where the audio paused, then continue the chain
       runIdRef.current++;
       intentRef.current = true;
       const myRun = runIdRef.current;
       const a = audioRef.current;
+      const { q, seg } = lastSegRef.current;
+      midSegmentRef.current = false;
+      a.onended = () => {
+        if (runIdRef.current !== myRun || !intentRef.current) return;
+        a.onended = null;
+        afterSegment(q, seg, myRun);
+      };
       setStatus("playing");
-      a.play().catch(() => startPlaying(posRef.current.q, posRef.current.seg));
-      void myRun;
+      a.play().catch(() => startPlaying(q, seg));
       return;
     }
     startPlaying(posRef.current.q, posRef.current.seg);
-  }, [status, startPlaying]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, startPlaying, afterSegment]);
 
   const pause = useCallback(() => {
     if (!intentRef.current) return;
@@ -383,7 +523,7 @@ export function useListenPlayer({ queue, initialPrefs }) {
     } else {
       cancelAudioOnly();
       cancelSynthOnly();
-      // fallback engine or paused inside a gap: replay the section that was speaking
+      // device engine or paused inside a gap: replay the section that was speaking
       posRef.current = { ...lastSegRef.current };
     }
     setStatus("paused");
@@ -398,6 +538,7 @@ export function useListenPlayer({ queue, initialPrefs }) {
     setPhase("idle");
     setStatus("idle");
     setError(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const jumpTo = useCallback((target, { keepPlaying }) => {
@@ -416,36 +557,42 @@ export function useListenPlayer({ queue, initialPrefs }) {
     setPhase("idle");
     if (keepPlaying) startPlaying(t, 0);
     else setStatus("idle");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startPlaying]);
 
-  const goNext = useCallback(() => jumpTo(posRef.current.q + 1, { keepPlaying: intentRef.current }), [jumpTo]);
-  const goPrev = useCallback(() => jumpTo(Math.max(0, posRef.current.q - 1), { keepPlaying: intentRef.current }), [jumpTo]);
-  const seekQuestion = useCallback((target) => jumpTo(target, { keepPlaying: intentRef.current }), [jumpTo]);
+  const goNext = useCallback(() => { unlockMedia(); jumpTo(posRef.current.q + 1, { keepPlaying: intentRef.current }); }, [jumpTo]); // eslint-disable-line react-hooks/exhaustive-deps
+  const goPrev = useCallback(() => { unlockMedia(); jumpTo(Math.max(0, posRef.current.q - 1), { keepPlaying: intentRef.current }); }, [jumpTo]); // eslint-disable-line react-hooks/exhaustive-deps
+  const seekQuestion = useCallback((target) => { unlockMedia(); jumpTo(target, { keepPlaying: intentRef.current }); }, [jumpTo]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const replayQuestion = useCallback(() => {
-    startPlaying(posRef.current.q, 0);
+    unlockMedia();
+    startPlaying(posRef.current.q >= (queueRef.current?.length || 0) ? 0 : lastSegRef.current.q, 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startPlaying]);
 
   const retry = useCallback(() => {
+    unlockMedia();
     setError(null);
-    startPlaying(posRef.current.q, posRef.current.seg);
+    startPlaying(lastSegRef.current.q, lastSegRef.current.seg);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startPlaying]);
 
   // skip the failing section and move on
   const skipSection = useCallback(() => {
+    unlockMedia();
     setError(null);
-    const current = posRef.current;
-    startPlaying(current.q, current.seg + 1);
+    startPlaying(lastSegRef.current.q, lastSegRef.current.seg + 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startPlaying]);
 
   const setRate = useCallback((r) => {
     setRateState(r);
     rateRef.current = r;
     // cloud audio: change pace instantly without refetching (cache-friendly)
-    if (audioRef.current) audioRef.current.playbackRate = r;
-    // fallback synth: restart the current section at the new rate
+    if (audioRef.current) { audioRef.current.playbackRate = r; audioRef.current.defaultPlaybackRate = r; }
+    // device engine: restart the current section at the new rate
     if (modeRef.current === "fallback" && intentRef.current) {
-      startPlaying(posRef.current.q, posRef.current.seg);
+      startPlaying(lastSegRef.current.q, lastSegRef.current.seg);
     }
   }, [startPlaying]);
 
@@ -454,49 +601,92 @@ export function useListenPlayer({ queue, initialPrefs }) {
     setVoice(v);
     voiceRef.current = v;
     // restart the current section so the new voice is heard immediately
-    if (intentRef.current) startPlaying(posRef.current.q, posRef.current.seg);
+    if (intentRef.current) startPlaying(lastSegRef.current.q, lastSegRef.current.seg);
   }, [startPlaying]);
 
   const toggleOptions = useCallback(() => {
     const next = !speakOptionsRef.current;
     speakOptionsRef.current = next;
     setSpeakOptions(next);
-    if (intentRef.current) startPlaying(posRef.current.q, posRef.current.seg);
+    // segment indexes shift when options are toggled → restart the question
+    if (intentRef.current) startPlaying(lastSegRef.current.q, 0);
+    else posRef.current = { q: lastSegRef.current.q, seg: 0 };
   }, [startPlaying]);
 
   const previewVoice = useCallback(async (v) => {
     setPreviewing(v);
+    if (previewAudioRef.current) { previewAudioRef.current.pause(); previewAudioRef.current = null; }
     try {
-      if (previewAudioRef.current) { previewAudioRef.current.pause(); previewAudioRef.current = null; }
-      cancelSynthOnly();
       const sample = "Hello. This is your Indian English study voice. Let us begin the session.";
       if (modeRef.current === "cloud") {
-        const url = await loadSegmentAudio(sample, v);
-        const a = new Audio(url);
+        // create + unlock inside the tap, set the real source after the fetch
+        const a = new Audio();
+        a.setAttribute("playsinline", "true");
+        a.src = SILENT_WAV;
+        a.play().catch(() => {});
         previewAudioRef.current = a;
+        const url = await loadSegmentAudio(sample, v);
+        if (previewAudioRef.current !== a) return;
+        a.src = url;
         a.onended = () => setPreviewing(null);
+        a.onerror = () => setPreviewing(null);
         await a.play();
       } else {
+        if (intentRef.current) pause();
+        const synth = window.speechSynthesis;
+        try { synth.cancel(); if (synth.paused) synth.resume(); } catch {}
         const utter = new SpeechSynthesisUtterance(sample);
         const pinned = fallbackVoicesRef.current?.[v] || fallbackVoicesRef.current?.any;
-        if (pinned) { utter.voice = pinned; utter.lang = pinned.lang; }
+        if (pinned) { utter.voice = pinned; utter.lang = (pinned.lang || "en-IN").replace("_", "-"); }
         else utter.lang = "en-IN";
         utter.pitch = v === "male" ? 0.9 : 1.05;
-        utter.onend = () => setPreviewing(null);
-        window.speechSynthesis.speak(utter);
+        utterRef.current = utter;
+        const done = () => setPreviewing((p) => (p === v ? null : p));
+        utter.onend = done;
+        utter.onerror = done;
+        synth.speak(utter);
+        synthPrimedRef.current = true;
+        setTimeout(done, 9000); // Android may never fire onend
       }
     } catch {
       setPreviewing(null);
     }
-  }, []);
+  }, [pause]);
 
   const toggle = useCallback(() => {
-    if (intentRef.current) pause();
-    else if (status === "finished") {
+    if (intentRef.current) { pause(); return; }
+    unlockMedia();
+    if (status === "finished") {
       posRef.current = { q: 0, seg: 0 };
       startPlaying(0, 0);
     } else play();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status, pause, play, startPlaying]);
+
+  // Keep the screen awake while listening — on tablets and phones a sleeping
+  // screen suspends the browser and the speech stops mid-question.
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("wakeLock" in navigator)) return undefined;
+    const wanted = status === "playing" || status === "loading";
+    if (!wanted) {
+      if (wakeLockRef.current) { wakeLockRef.current.release().catch(() => {}); wakeLockRef.current = null; }
+      return undefined;
+    }
+    let cancelled = false;
+    const acquire = async () => {
+      if (wakeLockRef.current || document.visibilityState !== "visible") return;
+      try {
+        const lock = await navigator.wakeLock.request("screen");
+        if (cancelled && wakeLockRef.current) { lock.release().catch(() => {}); return; }
+        wakeLockRef.current = lock;
+        lock.addEventListener("release", () => { if (wakeLockRef.current === lock) wakeLockRef.current = null; });
+      } catch { /* battery saver / not allowed — playback still works */ }
+    };
+    acquire();
+    const onVis = () => { if (document.visibilityState === "visible") acquire(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => { cancelled = true; document.removeEventListener("visibilitychange", onVis); };
+  }, [status]);
 
   // Register the player as a media session. Android then treats the cloud
   // voice as active media when the PWA is backgrounded or the screen locks,

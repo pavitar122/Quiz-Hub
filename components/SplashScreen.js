@@ -1,51 +1,64 @@
 "use client";
 import { useEffect, useState } from "react";
+import { LogoMark } from "@/components/Logo";
 
-// Shows a brief native-style launch splash ONLY when the app is opened as an
-// installed PWA (i.e. tapped from the Android home screen icon / TWA, or
-// iOS "Add to Home Screen"). Regular browser-tab visits skip this entirely —
-// nobody wants a splash screen every time they refresh a browser tab.
-//
-// Detection covers:
-//  - display-mode: standalone / window-controls-overlay  (Android/desktop PWA)
-//  - navigator.standalone                                (iOS home-screen)
-//  - document.referrer starting with android-app://       (Android TWA/Trusted Web Activity)
+// Opening animation: plays once per browser session (installed PWA or a
+// normal tab). The overlay is server-rendered so it covers the page from the
+// very first paint; the boot script in layout.js adds `intro-skip` to <html>
+// when it should not play (already shown this session / reduced motion),
+// which hides it via CSS before paint. Tap anywhere to skip.
+const WORD = ["Q", "u", "i", "z"];
+const WORD2 = ["H", "u", "b"];
+
 export default function SplashScreen() {
-  const [phase, setPhase] = useState("idle"); // idle -> visible -> leaving -> gone
+  const [phase, setPhase] = useState("visible"); // visible -> leaving -> gone
 
   useEffect(() => {
-    const isStandalone =
-      window.matchMedia?.("(display-mode: standalone)").matches ||
-      window.matchMedia?.("(display-mode: window-controls-overlay)").matches ||
-      window.navigator?.standalone === true ||
-      document.referrer?.startsWith("android-app://");
-
-    if (!isStandalone) return;
-
-    // sessionStorage guard: only play once per app session (e.g. avoids a
-    // replay if a client-side error boundary forces a soft remount).
-    if (sessionStorage.getItem("qh-splash-shown") === "1") return;
-    sessionStorage.setItem("qh-splash-shown", "1");
-
-    setPhase("visible");
-    const leaveTimer = setTimeout(() => setPhase("leaving"), 900);
-    const goneTimer = setTimeout(() => setPhase("gone"), 1250);
+    if (document.documentElement.classList.contains("intro-skip")) {
+      setPhase("gone");
+      return;
+    }
+    document.body.style.overflow = "hidden";
+    const leaveTimer = setTimeout(() => setPhase("leaving"), 2050);
+    const goneTimer = setTimeout(() => setPhase("gone"), 2600);
     return () => {
       clearTimeout(leaveTimer);
       clearTimeout(goneTimer);
+      document.body.style.overflow = "";
     };
   }, []);
 
-  if (phase === "idle" || phase === "gone") return null;
+  useEffect(() => {
+    if (phase === "gone") document.body.style.overflow = "";
+  }, [phase]);
+
+  if (phase === "gone") return null;
+
+  const skip = () => {
+    if (phase !== "visible") return;
+    setPhase("leaving");
+    setTimeout(() => setPhase("gone"), 550);
+  };
 
   return (
-    <div className={`splash-overlay ${phase === "leaving" ? "leaving" : ""}`} aria-hidden="true">
+    <div className={`splash-overlay ${phase === "leaving" ? "leaving" : ""}`} aria-hidden="true" onClick={skip}>
+      <div className="splash-grid" />
+      <div className="splash-orb a" />
+      <div className="splash-orb b" />
       <div className="splash-mark">
-        <img src="/icons/icon-192.png" alt="" width={84} height={84} className="splash-icon" />
-        <div className="splash-word display">QUIZ HUB</div>
-        <div className="splash-sub mono">CIVIL ENGINEERING PRACTICE</div>
+        <div className="splash-logo"><LogoMark size={112} animated /></div>
+        <div className="splash-word">
+          {WORD.map((ch, i) => (
+            <span key={"a" + i} style={{ animationDelay: `${0.75 + i * 0.05}s` }}>{ch}</span>
+          ))}
+          {WORD2.map((ch, i) => (
+            <span key={"b" + i} className="g" style={{ animationDelay: `${0.95 + i * 0.05}s` }}>{ch}</span>
+          ))}
+        </div>
+        <div className="splash-sub">Learn · Practice · Master</div>
       </div>
-      <div className="splash-bar"><div className="splash-bar-fill"></div></div>
+      <div className="splash-bar"><div className="splash-bar-fill" /></div>
+      <div className="splash-skip">Tap to skip</div>
     </div>
   );
 }
