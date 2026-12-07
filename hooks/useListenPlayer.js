@@ -127,7 +127,9 @@ function estimateSpeechMs(text, rate) {
 
 export function useListenPlayer({ queue, initialPrefs }) {
   const [provider, setProvider] = useState(undefined); // undefined = probing, null = fallback
-  const [voice, setVoice] = useState(initialPrefs?.listenVoice === "male" ? "male" : "female");
+  // No voice picker: the device engine uses the voice chosen in the
+  // phone/tablet settings; a cloud provider (if configured) uses its default.
+  const [voice, setVoice] = useState("female");
   const [rate, setRateState] = useState(SPEEDS.includes(initialPrefs?.listenRate) ? initialPrefs.listenRate : 1);
   const [speakOptions, setSpeakOptions] = useState(initialPrefs?.listenSpeakOptions !== false);
   const [qIdx, setQIdx] = useState(0);
@@ -301,16 +303,9 @@ export function useListenPlayer({ queue, initialPrefs }) {
     const synth = window.speechSynthesis;
     const utter = new SpeechSynthesisUtterance(text);
     utter.rate = Math.min(3, Math.max(1, rateRef.current));
-    const pinned = fallbackVoicesRef.current?.[voiceRef.current] || fallbackVoicesRef.current?.any;
-    if (pinned) {
-      utter.voice = pinned;
-      utter.lang = pinned.lang ? pinned.lang.replace("_", "-") : "en-IN";
-      // subtle pitch shaping keeps the two options distinguishable even when
-      // the device only exposes one underlying engine voice
-      utter.pitch = voiceRef.current === "male" ? 0.9 : 1.05;
-    } else {
-      utter.lang = "en-IN";
-    }
+    // Don't pin a voice: leaving utter.voice unset makes Android use the
+    // voice picked in Settings → Text-to-speech for English (India).
+    utter.lang = "en-IN";
     utter.volume = 1;
     utterRef.current = utter;
 
@@ -359,7 +354,9 @@ export function useListenPlayer({ queue, initialPrefs }) {
       if (stale()) return;
       try { if (synth.paused) synth.resume(); } catch {}
       const plat = platformRef.current;
-      if (!plat.isMobile && pinned && !pinned.localService) startHeartbeat();
+      // desktop Chrome cuts off *network* voices after ~15s; keep them alive
+      const defVoice = (synth.getVoices() || []).find((v) => v.default);
+      if (!plat.isMobile && defVoice && !defVoice.localService) startHeartbeat();
       synth.speak(utter);
 
       // Watchdog: covers engines that never fire onend (common on Android

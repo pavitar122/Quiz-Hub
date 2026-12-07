@@ -13,7 +13,7 @@ import { useListenPlayer } from "@/hooks/useListenPlayer";
 import { getListenSegments } from "@/lib/speech-format";
 import {
   IconArrowLeft, IconArrowRight, IconStar, IconPlay, IconPause, IconStop, IconPrev, IconNext, IconReplay,
-  IconHeadphones, IconClock, IconCheck, IconX, IconTarget, IconRepeat, IconVolume, IconTrophy,
+  IconHeadphones, IconClock, IconCheck, IconX, IconTarget, IconRepeat, IconTrophy,
 } from "@/components/Icons";
 
 export default function QuizPage() {
@@ -601,17 +601,17 @@ function QuizInner() {
   // ================= Listen & Learn =================
   // (listenQueue + player hook are declared at the top with the other state)
 
-  // persist voice + speed — server for logged-in users (follows the account
+  // persist speed + read-options — server for logged-in users (follows the account
   // across devices), localStorage for guests
   useEffect(() => {
     if (lp.provider === undefined) return;      // provider probe not resolved yet
     if (mode !== "listen") return;              // only persist while the player is in use
     if (user && !progress) return;              // wait for synced prefs before writing
     const t = setTimeout(() => {
-      savePrefs(user, { listenVoice: lp.voice, listenRate: lp.rate, listenSpeakOptions: lp.speakOptions });
+      savePrefs(user, { listenRate: lp.rate, listenSpeakOptions: lp.speakOptions });
     }, 600);
     return () => clearTimeout(t);
-  }, [lp.voice, lp.rate, lp.speakOptions, lp.provider, user, progress, mode]);
+  }, [lp.rate, lp.speakOptions, lp.provider, user, progress, mode]);
 
   // apply account-synced prefs once, before first playback
   const prefsAppliedRef = useRef(false);
@@ -620,7 +620,6 @@ function QuizInner() {
     prefsAppliedRef.current = true;
     const p = progress.prefs || {};
     if (lp.speeds.includes(p.listenRate) && p.listenRate !== lp.rate) lp.setRate(p.listenRate);
-    if ((p.listenVoice === "female" || p.listenVoice === "male") && p.listenVoice !== lp.voice) lp.chooseVoice(p.listenVoice);
     if (typeof p.listenSpeakOptions === "boolean" && p.listenSpeakOptions !== lp.speakOptions) lp.toggleOptions();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, progress, mode]);
@@ -853,35 +852,6 @@ function QuizInner() {
               <div className="speed-chips" role="radiogroup" aria-label="Playback speed">
                 {lp.speeds.map((r) => (
                   <button key={r} className={`speed-chip ${lp.rate === r ? "active" : ""}`} onClick={() => lp.setRate(r)} role="radio" aria-checked={lp.rate === r}>{r}×</button>
-                ))}
-              </div>
-            </div>
-
-            <div className="player-section">
-              <span className="label-chip">Voice</span>
-              <div className="voice-grid">
-                {[["female", "F", "Female"], ["male", "M", "Male"]].map(([vid, glyph, label]) => (
-                  <div
-                    key={vid}
-                    className={`voice-card ${lp.voice === vid ? "active" : ""}`}
-                    role="radio" aria-checked={lp.voice === vid}
-                    tabIndex={0}
-                    onClick={() => lp.chooseVoice(vid)}
-                    onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); lp.chooseVoice(vid); } }}
-                  >
-                    <span className="voice-icon">{glyph}</span>
-                    <span className="voice-meta">
-                      <span className="voice-name">{label}</span>
-                      <span className="voice-sub">Indian English</span>
-                    </span>
-                    <button
-                      className="voice-preview" tabIndex={-1} aria-label={`Preview ${label.toLowerCase()} voice`}
-                      disabled={lp.previewing !== null}
-                      onClick={(e) => { e.stopPropagation(); lp.previewVoice(vid); }}
-                    >
-                      {lp.previewing === vid ? <span className="eq"><i /><i /><i /></span> : <IconVolume size={13} />}
-                    </button>
-                  </div>
                 ))}
               </div>
             </div>

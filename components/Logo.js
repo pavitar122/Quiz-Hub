@@ -14,9 +14,9 @@ export function LogoMark({ size = 32, animated = false, className = "" }) {
     >
       <defs>
         <linearGradient id="qh-tile" x1="6" y1="4" x2="58" y2="62" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#6366F1" />
-          <stop offset=".55" stopColor="#7C3AED" />
-          <stop offset="1" stopColor="#0EA5A4" />
+          <stop offset="0" style={{ stopColor: "rgb(var(--g1, 99,102,241))" }} />
+          <stop offset=".55" style={{ stopColor: "rgb(var(--g2, 124,58,237))" }} />
+          <stop offset="1" style={{ stopColor: "rgb(var(--g3, 14,165,164))" }} />
         </linearGradient>
         <radialGradient id="qh-shine" cx="18" cy="10" r="40" gradientUnits="userSpaceOnUse">
           <stop offset="0" stopColor="#fff" stopOpacity=".38" />

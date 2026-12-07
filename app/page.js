@@ -9,9 +9,6 @@ import {
   IconSearch, IconTarget, IconFlame, IconLayers, IconTrophy, IconPlay, IconArrowRight, IconBolt, IconBook,
 } from "@/components/Icons";
 
-const GOAL_KEY = "qh-daily-goal";
-const GOAL_OPTIONS = [20, 30, 50, 100];
-
 export default function HomePage(){
   const [cats,setCats]=useState([]);
   const [groups,setGroups]=useState([]);
@@ -23,7 +20,6 @@ export default function HomePage(){
   const [loading,setLoading]=useState(true);
   const [loadError,setLoadError]=useState(null);
   const [goal,setGoal]=useState(30);
-  const [editGoal,setEditGoal]=useState(false);
   const { user } = useAuth();
   const searchRef = useRef(null);
   const gridRef = useRef(null);
@@ -38,10 +34,12 @@ export default function HomePage(){
     window.addEventListener("keydown",onKey);
     return ()=>window.removeEventListener("keydown",onKey);
   },[]);
+  // The daily goal is set by admins for everyone.
   useEffect(()=>{
-    try{ const g=parseInt(localStorage.getItem(GOAL_KEY)); if(GOAL_OPTIONS.includes(g)) setGoal(g); }catch{}
+    fetch("/api/settings",{cache:"no-store"}).then(r=>r.json())
+      .then(d=>{ const g=Number(d.dailyGoal); if(Number.isInteger(g)&&g>0) setGoal(g); })
+      .catch(()=>{});
   },[]);
-  const chooseGoal=(g)=>{ setGoal(g); setEditGoal(false); try{ localStorage.setItem(GOAL_KEY,String(g)); }catch{} };
 
   const loadMeta=()=>{
     setLoading(true);
@@ -158,13 +156,6 @@ export default function HomePage(){
               <span className="t">Daily goal</span>
               <span className="h">{!user ? "Log in to track" : goalPct>=1 ? "Goal reached! 🎉" : `${goal-todayTotal} to go`}</span>
               <span className="s">Correct answers in Test mode today</span>
-              {editGoal ? (
-                <div className="goal-options">
-                  {GOAL_OPTIONS.map(g=><button key={g} className={g===goal?"active":""} onClick={()=>chooseGoal(g)}>{g}</button>)}
-                </div>
-              ) : (
-                <button className="goal-edit" onClick={()=>setEditGoal(true)}><IconTarget size={13}/>Change goal</button>
-              )}
             </div>
           </div>
         </div>

@@ -4,6 +4,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useRouter } from "next/navigation";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { monogram, toneOf } from "@/lib/badge";
+import { COLOR_THEMES, applyColorTheme } from "@/lib/themes";
 import {
   IconGrid, IconBook, IconUsers, IconLayers, IconUser, IconChart, IconSearch, IconMenu,
   IconDownload, IconPlus, IconArrowRight, IconSparkle,
@@ -45,6 +46,11 @@ export default function AdminPage() {
   const [selectedId, setSelectedId] = useState(null);
   const [editCat, setEditCat] = useState(null);
   const [sidebarSearch, setSidebarSearch] = useState("");
+  const [dailyGoal, setDailyGoal] = useState(null); // saved value
+  const [goalInput, setGoalInput] = useState("");
+  const [goalSaving, setGoalSaving] = useState(false);
+  const [colorTheme, setColorTheme] = useState(null);
+  const [themeSaving, setThemeSaving] = useState(null); // id being saved
   const [collapsedGroups, setCollapsedGroups] = useState({});
   const [activeTab, setActiveTab] = useState("content"); // 'content' | 'settings'
 
@@ -127,6 +133,7 @@ export default function AdminPage() {
       } catch {}
       refreshCats();
       refreshDashStats();
+      refreshDailyGoal();
     }
   }, [user, loading, router]);
 
@@ -284,6 +291,57 @@ export default function AdminPage() {
         if (!d.error) setDashStats(d);
       })
       .catch(() => {});
+
+  const refreshDailyGoal = () =>
+    fetch("/api/settings", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => {
+        setDailyGoal(d.dailyGoal);
+        setGoalInput(String(d.dailyGoal));
+        setColorTheme(d.colorTheme);
+      })
+      .catch(() => {});
+
+  const saveDailyGoal = async () => {
+    const n = Number(goalInput);
+    if (!Number.isInteger(n) || n < 1 || n > 5000) {
+      flash("err", "Daily goal must be a whole number from 1 to 5000.");
+      return;
+    }
+    setGoalSaving(true);
+    const { ok, json } = await apiRequest("/api/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dailyGoal: n }),
+    });
+    setGoalSaving(false);
+    if (ok) {
+      setDailyGoal(json.dailyGoal);
+      setGoalInput(String(json.dailyGoal));
+      flash("ok", `Daily goal set to ${json.dailyGoal} questions.`);
+    } else if (json) {
+      flash("err", json.error || "Could not save the daily goal.");
+    }
+  };
+
+  const saveColorTheme = async (id) => {
+    if (id === colorTheme || themeSaving) return;
+    setThemeSaving(id);
+    const { ok, json } = await apiRequest("/api/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ colorTheme: id }),
+    });
+    setThemeSaving(null);
+    if (ok) {
+      setColorTheme(json.colorTheme);
+      applyColorTheme(json.colorTheme);
+      const name = COLOR_THEMES.find((t) => t.id === json.colorTheme)?.name;
+      flash("ok", `Color theme set to ${name}. Everyone sees it on their next page load.`);
+    } else if (json) {
+      flash("err", json.error || "Could not save the color theme.");
+    }
+  };
 
   const refreshUsers = async (nextPage = userPage, search = userSearch) => {
     setUsersLoading(true);
@@ -1225,6 +1283,72 @@ export default function AdminPage() {
             </button>
           </div>
         </div>
+        <div className="dash-col">
+        <div className="admin-panel">
+          <div className="admin-panel-head" style={{ marginBottom: 6 }}>
+            <h2 className="admin-panel-title" style={{ fontSize: 18 }}>Daily goal</h2>
+            {dailyGoal !== null && <span className="badge neutral">Now {dailyGoal}</span>}
+          </div>
+          <p className="goal-setting-help">
+            How many questions every learner should answer correctly in Test mode each day.
+          </p>
+          <form
+            className="goal-setting-row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              saveDailyGoal();
+            }}
+          >
+            <input
+              className="mf-input"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={5000}
+              step={1}
+              aria-label="Daily goal in questions"
+              value={goalInput}
+              disabled={dailyGoal === null}
+              onChange={(e) => setGoalInput(e.target.value)}
+            />
+            <span className="goal-setting-unit">questions / day</span>
+            <button
+              className="btn small"
+              type="submit"
+              disabled={goalSaving || dailyGoal === null || String(dailyGoal) === goalInput.trim()}
+            >
+              {goalSaving ? "Saving…" : "Save"}
+            </button>
+          </form>
+        </div>
+        <div className="admin-panel">
+          <div className="admin-panel-head" style={{ marginBottom: 6 }}>
+            <h2 className="admin-panel-title" style={{ fontSize: 18 }}>Color theme</h2>
+          </div>
+          <p className="goal-setting-help">
+            Colors for the whole app, for every learner. Light and dark mode both follow it.
+          </p>
+          <div className="theme-grid" role="radiogroup" aria-label="Color theme">
+            {COLOR_THEMES.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="radio"
+                aria-checked={colorTheme === t.id}
+                className={`theme-option ${colorTheme === t.id ? "active" : ""}`}
+                disabled={colorTheme === null || !!themeSaving}
+                onClick={() => saveColorTheme(t.id)}
+              >
+                <span
+                  className="theme-swatch"
+                  style={{ background: `linear-gradient(135deg, ${t.swatch[0]}, ${t.swatch[1]} 55%, ${t.swatch[2]})` }}
+                />
+                <span className="theme-name">{themeSaving === t.id ? "Saving…" : t.name}</span>
+                {colorTheme === t.id && <span className="theme-check" aria-hidden="true">✓</span>}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="admin-panel">
           <div className="admin-panel-head" style={{ marginBottom: 16 }}>
             <h2 className="admin-panel-title" style={{ fontSize: 18 }}>Question bank</h2>
@@ -1264,6 +1388,7 @@ export default function AdminPage() {
               ))}
             {cats.length === 0 && <div className="empty-note" style={{ padding: 12 }}>No subjects yet.</div>}
           </div>
+        </div>
         </div>
         </div>
       )}
@@ -1945,8 +2070,8 @@ export default function AdminPage() {
                                   <th style={{ width: 160 }}>Chapter</th>
                                 )}
                                 <th>Question</th>
-                                <th style={{ width: 52 }}>Ans</th>
-                                <th style={{ width: 150 }}></th>
+                                <th className="qtable-ans-col">Ans</th>
+                                <th className="qtable-actions-col"></th>
                               </tr>
                             </thead>
                             <tbody>
@@ -1975,7 +2100,7 @@ export default function AdminPage() {
                                     {q.text.slice(0, 130)}
                                     {q.text.length > 130 ? "…" : ""}
                                   </td>
-                                  <td onClick={(e) => e.stopPropagation()}>
+                                  <td className="qtable-ans" onClick={(e) => e.stopPropagation()}>
                                     <button
                                       className="ans-chip"
                                       title="Click to change the correct answer"
@@ -1991,6 +2116,7 @@ export default function AdminPage() {
                                     className="qtable-actions"
                                     onClick={(e) => e.stopPropagation()}
                                   >
+                                    <div className="qtable-actions-inner">
                                     <button
                                       className="icon-action"
                                       onClick={() => openEditModal(q.subIdx, q)}
@@ -2013,6 +2139,7 @@ export default function AdminPage() {
                                     >
                                       Del
                                     </button>
+                                    </div>
                                   </td>
                                 </tr>
                               ))}
@@ -2459,8 +2586,11 @@ function QuestionModal({
                 Options — select the correct one · use ▲▼ to reorder
               </label>
               {[0, 1, 2, 3].map((i) => (
-                <div key={i} className="mf-option-row">
-                  <label className="mf-radio">
+                <div
+                  key={i}
+                  className={`mf-option-row ${parseInt(form.correct) === i ? "is-correct" : ""}`}
+                >
+                  <label className="mf-radio" title="Mark as the correct answer">
                     <input
                       type="radio"
                       name="correct"
@@ -2471,8 +2601,9 @@ function QuestionModal({
                       {String.fromCharCode(65 + i)}
                     </span>
                   </label>
-                  <input
-                    className={`mf-input ${formErrors[`opt${i}`] ? "mf-error" : ""}`}
+                  <textarea
+                    rows={1}
+                    className={`mf-input mf-option-input ${formErrors[`opt${i}`] ? "mf-error" : ""}`}
                     placeholder={`Option ${String.fromCharCode(65 + i)}`}
                     value={form.options[i]}
                     onChange={(e) => {
@@ -2486,6 +2617,7 @@ function QuestionModal({
                       type="button"
                       className="opt-move"
                       title="Move option up"
+                      aria-label={`Move option ${String.fromCharCode(65 + i)} up`}
                       disabled={i === 0}
                       onClick={() => moveOption(i, -1)}
                     >
@@ -2495,6 +2627,7 @@ function QuestionModal({
                       type="button"
                       className="opt-move"
                       title="Move option down"
+                      aria-label={`Move option ${String.fromCharCode(65 + i)} down`}
                       disabled={i === 3}
                       onClick={() => moveOption(i, 1)}
                     >

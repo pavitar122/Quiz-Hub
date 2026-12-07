@@ -3,6 +3,7 @@ import { AuthProvider } from "@/context/AuthContext";
 import Navbar from "@/components/Navbar";
 import RegisterSW from "@/components/RegisterSW";
 import SplashScreen from "@/components/SplashScreen";
+import ColorTheme from "@/components/ColorTheme";
 import { Plus_Jakarta_Sans, JetBrains_Mono } from "next/font/google";
 
 // Self-hosted at build time by next/font: no third-party request, no
@@ -20,6 +21,8 @@ const BOOT_SCRIPT = `(function(){try{
   var saved = localStorage.getItem("theme");
   var dark = saved ? saved === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
   if (dark) d.classList.add("dark");
+  var color = localStorage.getItem("qh-color");
+  if (color) d.setAttribute("data-color", color);
   var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (reduce || sessionStorage.getItem("qh-intro-shown") === "1") d.classList.add("intro-skip");
   else sessionStorage.setItem("qh-intro-shown","1");
@@ -78,6 +81,7 @@ export default function RootLayout({ children }) {
           <main id="app">{children}</main>
         </AuthProvider>
         <RegisterSW />
+        <ColorTheme />
       </body>
     </html>
   );
