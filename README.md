@@ -38,6 +38,8 @@ quiz-app/
 │   └── Progress.js             {userId, bestScores, bookmarks, missCounts, mastery, stats, hiddenCategories}
 ├── components/               Navbar, Logo, Icons, SplashScreen (intro), AuthShell, dialogs
 ├── hooks/useListenPlayer.js  Listen & Learn engine (cloud TTS or device voice)
+├── components/ReelFeed.js    Listen & Learn screen (one question per swipe)
+├── components/ScribbleLayer.js  Temporary pen / finger writing on a question
 ├── context/AuthContext.js
 ├── .env.example
 └── .env.local

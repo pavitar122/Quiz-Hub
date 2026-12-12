@@ -25,11 +25,16 @@ import { getListenSegments } from "@/lib/speech-format";
 //   - The screen sleeping stops device speech → a screen wake lock is held
 //     while playing.
 //
+// One question at a time: after a question's last section the player stops
+// (status "done") and stays there. It never advances by itself — the reel feed
+// calls goTo() when the learner swipes, and the new question is read aloud
+// only if sound is wanted (soundWantedRef: set by play, cleared by pause).
+//
 // Concurrency model: every user action bumps runIdRef, invalidating any
 // in-flight async chain from the previous action; intentRef tracks whether
 // playback is wanted right now (so gap timers die on pause/stop).
 
-const SPEEDS = [1, 1.5, 2, 2.5, 3];
+const SPEEDS = [1, 1.5];
 const CLOUD_AUDIO_CACHE_MAX = 150;
 const SILENT_WAV =
   "data:audio/wav;base64,UklGRsQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YaAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
@@ -133,13 +138,14 @@ export function useListenPlayer({ queue, initialPrefs }) {
   const [rate, setRateState] = useState(SPEEDS.includes(initialPrefs?.listenRate) ? initialPrefs.listenRate : 1);
   const [speakOptions, setSpeakOptions] = useState(initialPrefs?.listenSpeakOptions !== false);
   const [qIdx, setQIdx] = useState(0);
-  const [phase, setPhase] = useState("idle"); // idle|question|options|answer|expl
-  const [status, setStatus] = useState("idle"); // idle|loading|playing|paused|finished|error
+  const [phase, setPhase] = useState("idle"); // idle|question|options|answer|expl|done
+  const [status, setStatus] = useState("idle"); // idle|loading|playing|paused|done|error
   const [error, setError] = useState(null);
   const [previewing, setPreviewing] = useState(null);
 
   const runIdRef = useRef(0);
   const intentRef = useRef(false);      // is playback wanted right now
+  const soundWantedRef = useRef(false); // read each question aloud on arrival
   const modeRef = useRef("cloud");      // "cloud" | "fallback"
   const voiceRef = useRef(voice);
   const rateRef = useRef(rate);
@@ -388,20 +394,17 @@ export function useListenPlayer({ queue, initialPrefs }) {
     if (!list || list.length === 0) return;
     if (!intentRef.current || runIdRef.current !== myRun) return;
 
-    if (q >= list.length) {
-      intentRef.current = false;
-      setPhase("idle");
-      setStatus("finished");
-      cancelAudioOnly();
-      cancelSynthOnly();
-      return;
-    }
+    if (q >= list.length) return;
     const segs = getListenSegments(list[q], q, { includeOptions: speakOptionsRef.current });
     if (seg >= segs.length) {
-      // question complete → short pause → auto-advance
-      posRef.current = { q: q + 1, seg: 0 };
-      clearGapTimer();
-      gapTimerRef.current = setTimeout(() => playFromRef.current?.(q + 1, 0, myRun), 600);
+      // question complete → stay here; Play reads it again from the start
+      intentRef.current = false;
+      cancelAudioOnly();
+      cancelSynthOnly();
+      posRef.current = { q, seg: 0 };
+      lastSegRef.current = { q, seg: 0 };
+      setPhase("done");
+      setStatus("done");
       return;
     }
     const segDef = segs[seg];
@@ -485,6 +488,7 @@ export function useListenPlayer({ queue, initialPrefs }) {
   // ---------- controls ----------
   const play = useCallback(() => {
     unlockMedia();
+    soundWantedRef.current = true;
     setError(null);
     if (status === "paused" && modeRef.current === "cloud" && midSegmentRef.current && audioRef.current) {
       // resume exactly where the audio paused, then continue the chain
@@ -508,6 +512,7 @@ export function useListenPlayer({ queue, initialPrefs }) {
   }, [status, startPlaying, afterSegment]);
 
   const pause = useCallback(() => {
+    soundWantedRef.current = false;
     if (!intentRef.current) return;
     runIdRef.current++;
     intentRef.current = false;
@@ -538,32 +543,28 @@ export function useListenPlayer({ queue, initialPrefs }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const jumpTo = useCallback((target, { keepPlaying }) => {
+  const goTo = useCallback((target) => {
+    const total = queueRef.current?.length || 0;
+    if (target < 0 || target >= total) return;
     cancelAll();
     setError(null);
-    const total = queueRef.current?.length || 0;
-    if (target >= total) {
-      setPhase("idle");
-      setStatus("finished");
-      return;
-    }
-    const t = Math.min(total - 1, Math.max(0, target));
-    posRef.current = { q: t, seg: 0 };
-    lastSegRef.current = { q: t, seg: 0 };
-    setQIdx(t);
+    posRef.current = { q: target, seg: 0 };
+    lastSegRef.current = { q: target, seg: 0 };
+    setQIdx(target);
     setPhase("idle");
-    if (keepPlaying) startPlaying(t, 0);
+    if (soundWantedRef.current) startPlaying(target, 0);
     else setStatus("idle");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startPlaying]);
 
-  const goNext = useCallback(() => { unlockMedia(); jumpTo(posRef.current.q + 1, { keepPlaying: intentRef.current }); }, [jumpTo]); // eslint-disable-line react-hooks/exhaustive-deps
-  const goPrev = useCallback(() => { unlockMedia(); jumpTo(Math.max(0, posRef.current.q - 1), { keepPlaying: intentRef.current }); }, [jumpTo]); // eslint-disable-line react-hooks/exhaustive-deps
-  const seekQuestion = useCallback((target) => { unlockMedia(); jumpTo(target, { keepPlaying: intentRef.current }); }, [jumpTo]); // eslint-disable-line react-hooks/exhaustive-deps
+  // lock-screen / headset buttons
+  const goNext = useCallback(() => goTo(posRef.current.q + 1), [goTo]);
+  const goPrev = useCallback(() => goTo(posRef.current.q - 1), [goTo]);
 
   const replayQuestion = useCallback(() => {
     unlockMedia();
-    startPlaying(posRef.current.q >= (queueRef.current?.length || 0) ? 0 : lastSegRef.current.q, 0);
+    soundWantedRef.current = true;
+    startPlaying(lastSegRef.current.q, 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startPlaying]);
 
@@ -652,13 +653,8 @@ export function useListenPlayer({ queue, initialPrefs }) {
 
   const toggle = useCallback(() => {
     if (intentRef.current) { pause(); return; }
-    unlockMedia();
-    if (status === "finished") {
-      posRef.current = { q: 0, seg: 0 };
-      startPlaying(0, 0);
-    } else play();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, pause, play, startPlaying]);
+    play();
+  }, [pause, play]);
 
   // Keep the screen awake while listening — on tablets and phones a sleeping
   // screen suspends the browser and the speech stops mid-question.
@@ -722,9 +718,8 @@ export function useListenPlayer({ queue, initialPrefs }) {
   return {
     provider, voice, rate, speakOptions, qIdx, phase, status, error,
     speeds: SPEEDS, previewing,
-    finished: status === "finished",
     isPlaying: status === "playing" || status === "loading",
-    toggle, play, pause, stop, goNext, goPrev, seekQuestion, replayQuestion, retry, skipSection,
+    toggle, play, pause, stop, goTo, replayQuestion, retry, skipSection,
     setRate, chooseVoice, toggleOptions, previewVoice,
   };
 }

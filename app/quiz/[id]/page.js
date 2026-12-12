@@ -1,19 +1,19 @@
 "use client";
-import { Suspense, useEffect, useState, useRef, useCallback, useMemo } from "react";
+import { Suspense, useEffect, useState, useRef, useCallback } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import Confetti from "@/components/Confetti";
 import Toast from "@/components/Toast";
 import Counter from "@/components/Counter";
+import ReelFeed from "@/components/ReelFeed";
 import { useAuth } from "@/context/AuthContext";
 import {
   readCheckpoint, saveCheckpoint, removeCheckpoint, savePrefs, readPrefs,
 } from "@/lib/checkpoint";
 import { useListenPlayer } from "@/hooks/useListenPlayer";
-import { getListenSegments } from "@/lib/speech-format";
 import {
-  IconArrowLeft, IconArrowRight, IconStar, IconPlay, IconPause, IconStop, IconPrev, IconNext, IconReplay,
-  IconHeadphones, IconClock, IconCheck, IconX, IconTarget, IconRepeat, IconTrophy,
+  IconArrowLeft, IconArrowRight, IconStar, IconPlay, IconReplay,
+  IconClock, IconCheck, IconX, IconTarget, IconRepeat, IconTrophy,
 } from "@/components/Icons";
 
 export default function QuizPage() {
@@ -32,23 +32,6 @@ function formatListenTime(seconds) {
   const minutes = Math.floor(total / 60);
   const secs = total % 60;
   return `${minutes}:${String(secs).padStart(2, "0")}`;
-}
-
-function estimateListenSeconds(queue, rate, speakOptions) {
-  if (!queue?.length) return 0;
-  if (!speakOptions) {
-    return queue.length * 20;
-  }
-  const words = queue.reduce((sum, item, qIdx) => (
-    sum + getListenSegments(item, qIdx, { includeOptions: speakOptions }).reduce((segmentWords, segment) => (
-      segmentWords + segment.text.split(/\s+/).filter(Boolean).length
-    ), 0)
-  ), 0);
-  const speechRate = 150 * Math.min(3, Math.max(1, rate || 1));
-  const gaps = queue.reduce((sum, item, qIdx) => (
-    sum + getListenSegments(item, qIdx, { includeOptions: speakOptions }).reduce((gapTotal, segment) => gapTotal + segment.gap, 0)
-  ), 0);
-  return (words / speechRate) * 60 + gaps / 1000;
 }
 
 function QuizInner() {
@@ -71,11 +54,7 @@ function QuizInner() {
 
   // ---- Listen & Learn state ----
   const [listenQueue, setListenQueue] = useState(null);
-  const [listenElapsed, setListenElapsed] = useState(0);
-  const listenTimerStartRef = useRef(null);
-  const listenElapsedRef = useRef(0);
-  const listenObservedQuestionRef = useRef(-1);
-  const listenObservedElapsedRef = useRef(0);
+  const listenBuiltRef = useRef(null); // which set listenQueue was built for
   const [nowTick, setNowTick] = useState(() => Date.now()); // drives the test timer
 
   const quizRef = useRef(null);
@@ -87,61 +66,6 @@ function QuizInner() {
   // Listen & Learn engine — the hook is always mounted (hooks can't be
   // conditional); it only does work while the listen UI is active.
   const lp = useListenPlayer({ queue: listenQueue, initialPrefs: readPrefs(user, progress) });
-  // The theoretical estimate formats every question in the batch, so it is
-  // memoised on what actually changes it — not on the 250ms timer tick.
-  const listenTheoretical = useMemo(
-    () => estimateListenSeconds(listenQueue, lp.rate, lp.speakOptions),
-    [listenQueue, lp.rate, lp.speakOptions]
-  );
-  const listenEstimate = (() => {
-    const completedQuestions = Math.max(0, lp.qIdx);
-    const observedElapsed = listenObservedElapsedRef.current;
-    if (!completedQuestions || !observedElapsed || !listenQueue) return listenTheoretical;
-    return (observedElapsed / completedQuestions) * listenQueue.length;
-  })();
-
-  useEffect(() => {
-    listenTimerStartRef.current = null;
-    listenElapsedRef.current = 0;
-    listenObservedQuestionRef.current = -1;
-    listenObservedElapsedRef.current = 0;
-    setListenElapsed(0);
-  }, [listenQueue, mode]);
-
-  useEffect(() => {
-    if (mode !== "listen" || !listenQueue || lp.qIdx <= listenObservedQuestionRef.current) return;
-    listenObservedQuestionRef.current = lp.qIdx;
-    listenObservedElapsedRef.current = listenElapsedRef.current;
-  }, [listenQueue, lp.qIdx, mode]);
-
-  useEffect(() => {
-    if (mode !== "listen" || !listenQueue) return undefined;
-    if (lp.isPlaying) {
-      if (listenTimerStartRef.current === null) listenTimerStartRef.current = Date.now();
-      const timer = setInterval(() => {
-        setListenElapsed(
-          listenElapsedRef.current + (Date.now() - listenTimerStartRef.current) / 1000
-        );
-      }, 250);
-      return () => clearInterval(timer);
-    }
-    if (listenTimerStartRef.current !== null) {
-      listenElapsedRef.current += (Date.now() - listenTimerStartRef.current) / 1000;
-      listenTimerStartRef.current = null;
-      setListenElapsed(listenElapsedRef.current);
-    }
-    return undefined;
-  }, [lp.isPlaying, listenQueue, mode]);
-
-  useEffect(() => {
-    if (mode !== "listen" || !listenQueue || !lp.finished) return;
-    if (listenTimerStartRef.current !== null) {
-      listenElapsedRef.current += (Date.now() - listenTimerStartRef.current) / 1000;
-      listenTimerStartRef.current = null;
-      setListenElapsed(listenElapsedRef.current);
-    }
-  }, [lp.finished, listenQueue, mode]);
-
   const flashToast = (msg) => {
     setToastMsg(msg);
     setToastShow(true);
@@ -544,8 +468,7 @@ function QuizInner() {
     }
   };
 
-  const toggleBookmark = async () => {
-    const activeItem = mode === "listen" ? (listenQueue?.[lp.qIdx] || null) : current;
+  const toggleBookmark = async (activeItem) => {
     if (!activeItem) return;
     const key = activeItem.subIdx + "-" + activeItem.q.num;
     const wasBookmarked = !!progress?.bookmarks?.[id]?.includes(key);
@@ -563,27 +486,10 @@ function QuizInner() {
       });
     } catch {}
   };
-  const isBookmarked = (() => {
-    const activeItem = mode === "listen" ? (listenQueue?.[lp.qIdx] || null) : current;
-    if (!activeItem || !progress) return false;
-    return !!progress.bookmarks?.[id]?.includes(activeItem.subIdx + "-" + activeItem.q.num);
-  })();
+  const isBookmarked = (item) => !!item && !!progress?.bookmarks?.[id]?.includes(itemKey(item));
 
   const restart = () => {
     if (!cat) return;
-    if (mode === "listen") {
-      const out = (() => {
-        if (type === "bookmarked") return buildSpecialQueue(cat, "bookmarked", progress) || [];
-        if (type === "missed") return buildSpecialQueue(cat, "missed", progress) || [];
-        return buildQueue(cat, type, idx);
-      })();
-      if (out.length > 0) {
-        lp.stop();
-        lp.seekQuestion(0);
-        setListenQueue(out);
-      }
-      return;
-    }
     removeCheckpoint(user, id);
     const q = buildQueue(cat, type, idx);
     if (q.length > 0) { initQuiz(q, cat); return; }
@@ -626,14 +532,20 @@ function QuizInner() {
 
   useEffect(() => {
     if (mode !== "listen" || !cat) return;
+    // Build each set once: `progress` also changes when a bookmark is toggled,
+    // and a rebuild would reshuffle the questions under the learner.
+    const setKey = `${cat.id}|${type}|${idx}`;
+    if (listenBuiltRef.current === setKey) return;
     if (type === "bookmarked" || type === "missed") {
       if (!progress) return;
+      listenBuiltRef.current = setKey;
       const out = buildSpecialQueue(cat, type, progress);
       if (out && out.length > 0) setListenQueue(out);
       else setEmpty(true);
       return;
     }
     const q = buildQueue(cat, type, idx);
+    listenBuiltRef.current = setKey;
     if (q.length === 0) { setEmpty(true); return; }
     setListenQueue(q);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -644,12 +556,7 @@ function QuizInner() {
     const onKey = (e) => {
       const tag = document.activeElement?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-      if (mode === "listen" && listenQueue) {
-        if (e.key === " ") { e.preventDefault(); lp.toggle(); }
-        if (e.key === "ArrowRight") lp.goNext();
-        if (e.key === "ArrowLeft") lp.goPrev();
-        return;
-      }
+      if (mode === "listen") return; // ReelFeed has its own keys
       if (!quiz || quiz.finished || quiz.waitingForNextCheckpoint) return;
       if (!quiz.answered) {
         const map = { "1": 0, "2": 1, "3": 2, "4": 3, a: 0, b: 1, c: 2, d: 3 };
@@ -663,7 +570,7 @@ function QuizInner() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, quiz, listenQueue, lp]);
+  }, [mode, quiz]);
 
   // ================= Render helpers =================
   const backLink = <Link href={`/subject/${id}`} className="back-link"><IconArrowLeft size={16} />Back</Link>;
@@ -708,192 +615,18 @@ function QuizInner() {
   // ================= Render: Listen mode =================
   if (mode === "listen") {
     if (!cat || !listenQueue) return <div className="loading-row"><span className="spinner"></span> Loading Listen &amp; Learn…</div>;
-    if (lp.finished) {
-      return (
-        <div className="quiz-wrap">
-          <div className="top-bar">{backLink}</div>
-          <div className="dwg-card result-card">
-            <span className="stat-icon" style={{ margin: "0 auto 14px", width: 60, height: 60, borderRadius: 18 }}><IconHeadphones size={26} /></span>
-            <span className="result-badge">Listening complete</span>
-            <h2 className="result-title">You listened to all {listenQueue.length} questions</h2>
-            <p className="verdict">Great passive revision{listenElapsed > 30 ? ` — ${formatListenTime(listenElapsed)} of listening` : ""}. Switch to Test or Practice when you&apos;re ready to answer actively.</p>
-            <div className="btn-row center">
-              <button className="btn" onClick={lp.toggle}><IconReplay size={15} />Replay all</button>
-              <Link href={`/quiz/${id}?mode=practice&type=${type}${idx ? `&idx=${idx}` : ""}`} className="btn secondary">Practice these</Link>
-              <Link href={`/subject/${id}`} className="btn ghost">Back to subject</Link>
-            </div>
-            <div className="review-list">
-              <div className="section-head" style={{ marginTop: 0 }}><div><h2>Transcript</h2></div><span className="aside">{listenQueue.length} questions</span></div>
-              {listenQueue.map((it, i) => (
-                <div key={i} className="review-item neutral">
-                  <div className="rq">{i + 1}. {it.q.text}</div>
-                  <div className="ra" style={{ color: "var(--muted)" }}>{it.q.options.map((o, oi) => `${letter(oi)}) ${o}`).join(" · ")}</div>
-                  <div className="ra right-ans"><IconCheck size={15} />{letter(it.q.correct)}) {it.q.options[it.q.correct]}</div>
-                  {it.q.expl && <div className="rx">{it.q.expl}</div>}
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      );
-    }
-    const item = listenQueue[lp.qIdx] || listenQueue[0];
-    const q = item.q;
-    const total = listenQueue.length;
-    const pct = Math.round((lp.qIdx / total) * 100);
-    const isPlaying = lp.isPlaying;
-    const phases = lp.speakOptions ? ["question", "options", "answer", "expl"] : ["question", "answer", "expl"];
-    const phaseIdx = phases.indexOf(lp.phase);
-    const reveal = lp.phase === "answer" || lp.phase === "expl";
-    const cloudActive = lp.provider != null; // null means device fallback; undefined = still probing
-    const nextSpeed = lp.speeds[(lp.speeds.indexOf(lp.rate) + 1) % lp.speeds.length];
-    const statusText = lp.status === "error" ? "Playback problem"
-      : lp.status === "loading" ? "Preparing audio…"
-      : isPlaying ? `Reading ${lp.phase === "expl" ? "explanation" : lp.phase}`
-      : lp.status === "paused" ? "Paused" : "Ready — press play";
-    const playIcon = isPlaying ? <IconPause size={26} /> : <IconPlay size={26} />;
-
     return (
-      <div className="quiz-wrap listen-quiz-wrap has-mini-player">
-        <div className="quiz-head">
-          {backLink}
-          <div className="right">
-            <span className="pill accent"><IconHeadphones size={15} />Listen &amp; Learn</span>
-            <span className="score-badge tnum">{lp.qIdx + 1} / {total}</span>
-          </div>
-        </div>
-        <div className="quiz-title"><span><b>{item.subName}</b> · Question {lp.qIdx + 1} of {total}</span><span>#{q.num}</span></div>
-        <div
-          className="quiz-progress-bar seekable" role="slider" aria-label="Question progress — tap to jump" aria-valuemin={1} aria-valuemax={total} aria-valuenow={lp.qIdx + 1}
-          onClick={(e) => {
-            const rect = e.currentTarget.getBoundingClientRect();
-            const p = (e.clientX - rect.left) / rect.width;
-            lp.seekQuestion(Math.min(total - 1, Math.max(0, Math.floor(p * total))));
-          }}
-        >
-          <div className="quiz-progress-fill" style={{ width: ((lp.qIdx + phaseFraction(lp.phase)) / total) * 100 + "%" }}></div>
-        </div>
-
-        <div className={`phase-steps ${phases.length === 3 ? "three" : ""}`}>
-          {phases.map((ph, i) => (
-            <span key={ph} className={`phase-step ${lp.phase === ph ? "active" : phaseIdx > i ? "done" : ""}`}>
-              {phaseIdx > i && <IconCheck size={12} />}{ph === "expl" ? "Explanation" : ph}
-            </span>
-          ))}
-        </div>
-
-        {lp.error && (
-          <div className="tts-error-banner" role="alert" style={{ marginBottom: 16 }}>
-            <span>{lp.error}</span>
-            <span className="btn-row" style={{ marginTop: 0 }}>
-              <button className="btn small" onClick={lp.retry}><IconReplay size={14} />Retry</button>
-              <button className="btn small secondary" onClick={lp.skipSection}>Skip section</button>
-            </span>
-          </div>
-        )}
-
-        <div className="listen-layout">
-          {/* Live transcript — highlights the section being spoken */}
-          <div className="dwg-card listen-transcript" key={lp.qIdx}>
-            <div className="q-head-row q-transition">
-              <p className={`question-text ${lp.phase === "question" ? "speaking" : ""} ${isPlaying && lp.phase !== "question" ? "q-dim" : ""}`}>
-                {q.text}
-              </p>
-              <button className={`bookmark-btn ${isBookmarked ? "active" : ""}`} onClick={toggleBookmark} title="Bookmark" aria-label="Bookmark question"><IconStar /></button>
-            </div>
-
-            <div className={`options ${reveal ? "answered" : ""}`}>
-              {q.options.map((opt, i) => {
-                const isCorrect = i === q.correct;
-                let cls = "option-row";
-                if (reveal) cls += isCorrect ? " correct" : " dim";
-                return (
-                  <div key={i} className={cls} style={lp.phase === "options" ? { borderColor: "var(--accent-soft-2)" } : undefined}>
-                    {reveal && isCorrect && <span className="stamp stamp-ok">✓ Answer</span>}
-                    <span className="option-letter">{letter(i)}</span>
-                    <span>{opt}</span>
-                  </div>
-                );
-              })}
-            </div>
-
-            {reveal && (
-              <div className="explain-box ok">
-                <span className="label"><IconCheck size={14} />Answer {letter(q.correct)} — {q.options[q.correct]}</span>
-                <span style={{ opacity: lp.phase === "expl" ? 1 : 0.65, transition: "opacity .3s ease" }}>{q.expl}</span>
-              </div>
-            )}
-
-            <div className="q-foot">
-              <button className="btn secondary" onClick={lp.goPrev} disabled={lp.qIdx === 0}><IconArrowLeft size={16} />Previous</button>
-              <button className="btn" onClick={lp.goNext}>{lp.qIdx + 1 === total ? "Finish" : "Next"}<IconArrowRight size={16} /></button>
-            </div>
-          </div>
-
-          {/* Player */}
-          <div className="dwg-card listen-player">
-            <div className="player-hero">
-              <span className="listen-status" aria-live="polite">
-                {isPlaying && lp.status !== "loading" ? <span className="live-dot"></span> : lp.status === "loading" ? <span className="spinner"></span> : null}
-                {statusText}
-              </span>
-              <div className="player-buttons">
-                <button className="round-btn sm" onClick={lp.replayQuestion} title="Replay this question" aria-label="Replay question"><IconReplay size={17} /></button>
-                <button className="round-btn" onClick={lp.goPrev} disabled={lp.qIdx === 0} title="Previous question" aria-label="Previous question"><IconPrev size={18} /></button>
-                <button className={`play-fab ${isPlaying ? "playing" : ""}`} onClick={lp.toggle} aria-label={isPlaying ? "Pause" : "Play"}>{playIcon}</button>
-                <button className="round-btn" onClick={lp.goNext} title="Next question" aria-label="Next question"><IconNext size={18} /></button>
-                <button className="round-btn sm" onClick={lp.stop} title="Stop and reset this question" aria-label="Stop"><IconStop size={15} /></button>
-              </div>
-            </div>
-            <hr className="player-divider" />
-
-            <div className="player-section">
-              <span className="label-chip">Speed</span>
-              <div className="speed-chips" role="radiogroup" aria-label="Playback speed">
-                {lp.speeds.map((r) => (
-                  <button key={r} className={`speed-chip ${lp.rate === r ? "active" : ""}`} onClick={() => lp.setRate(r)} role="radio" aria-checked={lp.rate === r}>{r}×</button>
-                ))}
-              </div>
-            </div>
-
-            <button className="switch-row" type="button" role="switch" aria-checked={lp.speakOptions} onClick={lp.toggleOptions}>
-              <span>Read options aloud</span>
-              <span className="switch" aria-hidden="true"><span /></span>
-            </button>
-
-            <div className="listen-batch-timer" aria-live="off">
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><IconClock size={15} />Session</span>
-              <strong>{formatListenTime(listenElapsed)} / ~{formatListenTime(listenEstimate)}</strong>
-              <span className="listen-timer-remaining">
-                {listenEstimate > listenElapsed ? `${formatListenTime(listenEstimate - listenElapsed)} left` : "Finishing"}
-              </span>
-            </div>
-
-            <span className={`provider-note ${cloudActive ? "" : "fallback"}`}>
-              <span className="p-dot"></span>
-              {lp.provider === undefined ? "Checking voices…" : cloudActive ? "Cloud voice — sounds the same on every device" : "Using this device's built-in voice"}
-            </span>
-          </div>
-        </div>
-
-        <div className="listen-hint">Tap the progress bar to jump · {pct}% through<span className="kbd-only"> · <kbd className="kbd">Space</kbd> play/pause · <kbd className="kbd">←</kbd><kbd className="kbd">→</kbd> skip</span></div>
-
-        {/* Docked mini player — tablets & phones */}
-        <div className="mini-player" role="region" aria-label="Player controls">
-          <button className="round-btn" onClick={lp.goPrev} disabled={lp.qIdx === 0} aria-label="Previous question"><IconPrev size={18} /></button>
-          <button className={`play-fab ${isPlaying ? "playing" : ""}`} onClick={lp.toggle} aria-label={isPlaying ? "Pause" : "Play"}>{playIcon}</button>
-          <button className="round-btn" onClick={lp.goNext} aria-label="Next question"><IconNext size={18} /></button>
-          <div className="mp-info">
-            <span className="mp-title">Question {lp.qIdx + 1} of {total}</span>
-            <span className="mp-sub">
-              {isPlaying && lp.status !== "loading" ? <span className="eq" style={{ color: "var(--accent)" }}><i /><i /><i /></span> : lp.status === "loading" ? <span className="spinner" style={{ width: 12, height: 12 }}></span> : null}
-              {statusText}
-            </span>
-          </div>
-          <button className="mp-speed" onClick={() => lp.setRate(nextSpeed)} aria-label={`Speed ${lp.rate}×, tap for ${nextSpeed}×`}>{lp.rate}×</button>
-        </div>
+      <ReelFeed
+        key={listenBuiltRef.current}
+        queue={listenQueue}
+        lp={lp}
+        backHref={`/subject/${id}`}
+        practiceHref={`/quiz/${id}?mode=practice&type=${type}${idx ? `&idx=${idx}` : ""}`}
+        isBookmarked={isBookmarked}
+        onToggleBookmark={toggleBookmark}
+      >
         <Toast message={toastMsg} show={toastShow} />
-      </div>
+      </ReelFeed>
     );
   }
 
@@ -1083,7 +816,7 @@ function QuizInner() {
       <div className="dwg-card question-card" key={(quiz.mode === "test" ? quiz.pos : quiz.attempts) + "-" + q.num}>
         <div className="q-head-row q-transition">
           <p className="question-text">{q.text}</p>
-          <button className={`bookmark-btn ${isBookmarked ? "active" : ""}`} onClick={toggleBookmark} title="Bookmark" aria-label="Bookmark question"><IconStar /></button>
+          <button className={`bookmark-btn ${isBookmarked(current) ? "active" : ""}`} onClick={() => toggleBookmark(current)} title="Bookmark" aria-label="Bookmark question"><IconStar /></button>
         </div>
         <div className={`options ${quiz.answered ? "answered" : ""}`} role="radiogroup" aria-label="Answer options">
           {q.options.map((opt, i) => {
@@ -1123,10 +856,6 @@ function QuizInner() {
       <Toast message={toastMsg} show={toastShow} />
     </div>
   );
-}
-
-function phaseFraction(phase) {
-  return { question: 0.15, options: 0.4, answer: 0.7, expl: 0.95, idle: 0 }[phase] ?? 0;
 }
 
 function timeAgo(ts) {

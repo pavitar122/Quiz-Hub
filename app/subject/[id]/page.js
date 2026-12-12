@@ -14,7 +14,7 @@ import {
 const MODES = [
   { id: "test", title: "Test", desc: "Answer once, get scored. Builds your daily count.", Icon: IconTarget },
   { id: "practice", title: "Practice", desc: "Wrong answers come back until mastered. Auto-saved.", Icon: IconRepeat },
-  { id: "listen", title: "Listen & Learn", desc: "Hands-free audio: question, answer, explanation.", Icon: IconHeadphones },
+  { id: "listen", title: "Listen & Learn", desc: "Swipe through questions, listen and write notes.", Icon: IconHeadphones },
 ];
 
 export default function SubjectPage(){
@@ -166,7 +166,7 @@ export default function SubjectPage(){
       {mode==="listen" && (
         <div className="mode-note">
           <IconHeadphones/>
-          <div>Study while walking, travelling or resting. Each question is read aloud — <b>Question → Options → Answer → Explanation</b> — then it moves on automatically. Pause, replay, change speed or skip anytime; turn off spoken options for a faster review. Your screen stays awake while it plays.</div>
+          <div>One question per screen. Tap play to hear it — <b>Question → Options → Answer → Explanation</b> — stay as long as you like, then swipe up for the next. Write on the page with your pen; your scribbles clear when you leave.</div>
         </div>
       )}
 
