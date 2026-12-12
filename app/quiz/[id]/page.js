@@ -1,17 +1,15 @@
 "use client";
 import { Suspense, useEffect, useState, useRef, useCallback } from "react";
 import { useParams, useSearchParams } from "next/navigation";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import Confetti from "@/components/Confetti";
 import Toast from "@/components/Toast";
 import Counter from "@/components/Counter";
 import Bar from "@/components/Bar";
-import ReelFeed from "@/components/ReelFeed";
 import { useAuth } from "@/context/AuthContext";
-import {
-  readCheckpoint, saveCheckpoint, removeCheckpoint, savePrefs, readPrefs,
-} from "@/lib/checkpoint";
-import { useListenPlayer } from "@/hooks/useListenPlayer";
+import { fetchProgress, postProgress } from "@/lib/api-client";
+import { readCheckpoint, saveCheckpoint, removeCheckpoint, savePrefs } from "@/lib/checkpoint";
 import {
   IconArrowLeft, IconArrowRight, IconStar, IconPlay, IconReplay, IconClock, IconCheck, IconX, IconTrophy,
 } from "@/components/Icons";
@@ -24,6 +22,9 @@ export default function QuizPage() {
     </Suspense>
   );
 }
+
+const loadListenMode = () => import("@/components/ListenMode");
+const ListenMode = dynamic(loadListenMode, { ssr: false, loading: () => <Loading /> });
 
 const LONG_QUESTION = 130; // characters; beyond this the type steps down
 const letter = (i) => String.fromCharCode(65 + i);
@@ -57,7 +58,6 @@ function QuizInner() {
   // ---- Listen & Learn state ----
   const [listenQueue, setListenQueue] = useState(null);
   const listenBuiltRef = useRef(null); // which set listenQueue was built for
-  const [nowTick, setNowTick] = useState(() => Date.now()); // drives the test timer
 
   const quizRef = useRef(null);
   useEffect(() => { quizRef.current = quiz; }, [quiz]);
@@ -65,9 +65,6 @@ function QuizInner() {
   // active question for the quiz UI (test follows order, practice follows its stream)
   const current = quiz ? (quiz.mode === "test" ? quiz.order[quiz.pos] : quiz.practiceCurrent) : null;
 
-  // Listen & Learn engine — the hook is always mounted (hooks can't be
-  // conditional); it only does work while the listen UI is active.
-  const lp = useListenPlayer({ queue: listenQueue, initialPrefs: readPrefs(user, progress) });
   const flashToast = (msg) => {
     setToastMsg(msg);
     setToastShow(true);
@@ -132,9 +129,8 @@ function QuizInner() {
       const qz = quizRef.current;
       const checkpoint = buildCheckpointPayload(qz);
       if (!checkpoint) return;
-      const body = JSON.stringify({ type: "checkpoint", catId: id, checkpoint });
       if (user) {
-        try { fetch("/api/progress", { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true }); } catch {}
+        postProgress({ type: "checkpoint", catId: id, checkpoint }, { now: true }).catch(() => {});
       } else {
         try {
           const all = JSON.parse(window.localStorage.getItem("qh_practice_checkpoints") || "{}");
@@ -156,13 +152,6 @@ function QuizInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, type, subIdxForCheckpoint, user]);
 
-  // live clock for the test-mode timer (stops once the quiz is finished)
-  useEffect(() => {
-    if (!quiz || quiz.finished || mode === "listen") return undefined;
-    const t = setInterval(() => setNowTick(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, [quiz, mode]);
-
   // ================= Data loading =================
   const loadCategory = useCallback(() => {
     setLoadError(null);
@@ -174,7 +163,7 @@ function QuizInner() {
         setCat(d.category);
       })
       .catch((e) => { setLoadError(e.message || "Something went wrong while loading."); setCat(null); });
-    fetch("/api/progress").then((r) => r.json()).then((d) => setProgress(d.progress)).catch(() => {});
+    fetchProgress().then(setProgress).catch(() => {});
   }, [id]);
 
   useEffect(() => { loadCategory(); }, [loadCategory]);
@@ -384,7 +373,7 @@ function QuizInner() {
     scheduleCheckpointSave();
   };
 
-  const selectOption = async (choiceIdx) => {
+  const selectOption = (choiceIdx) => {
     if (!quiz || quiz.answered) return;
     const item = current;
     const correct = choiceIdx === item.q.correct;
@@ -412,33 +401,23 @@ function QuizInner() {
     }
     setQuiz(updated);
     if (quiz.mode === "test") {
-      try {
-        await fetch("/api/progress", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ type: "answer", catId: quiz.catId, subIdx: item.subIdx, num: item.q.num, correct, mode: "test" }),
-        });
-      } catch {}
+      postProgress({ type: "answer", catId: quiz.catId, subIdx: item.subIdx, num: item.q.num, correct, mode: "test" }).catch(() => {});
     } else {
       scheduleCheckpointSave();
     }
   };
 
-  const nextQuestion = async () => {
+  const nextQuestion = () => {
     if (!quiz) return;
     if (quiz.mode === "test") {
       const nextPos = quiz.pos + 1;
       if (nextPos >= quiz.order.length) {
-        const snap = quiz;
-        try {
-          await fetch("/api/progress", {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              type: "complete", catId: snap.catId,
-              kind: type === "full" ? "FULL" : type === "random" ? "RANDOM" : type === "bookmarked" ? "BOOKMARKED" : type === "missed" ? "MISSED" : String(idx),
-              score: snap.score, total: snap.total, mode: "test",
-            }),
-          });
-        } catch {}
+        // saved in the background; the result does not wait for it
+        postProgress({
+          type: "complete", catId: quiz.catId,
+          kind: type === "full" ? "FULL" : type === "random" ? "RANDOM" : type === "bookmarked" ? "BOOKMARKED" : type === "missed" ? "MISSED" : String(idx),
+          score: quiz.score, total: quiz.total, mode: "test",
+        }).catch(() => {});
         setQuiz((q) => ({ ...q, finished: true, finishedAt: Date.now(), pct: Math.round(q.score / q.total * 100) }));
         return;
       }
@@ -470,7 +449,7 @@ function QuizInner() {
     }
   };
 
-  const toggleBookmark = async (activeItem) => {
+  const toggleBookmark = (activeItem) => {
     if (!activeItem) return;
     const key = activeItem.subIdx + "-" + activeItem.q.num;
     const wasBookmarked = !!progress?.bookmarks?.[id]?.includes(key);
@@ -481,12 +460,7 @@ function QuizInner() {
       return { ...base, bookmarks: { ...(base.bookmarks || {}), [id]: nextList } };
     });
     flashToast(wasBookmarked ? "Bookmark removed" : "★ Bookmarked");
-    try {
-      await fetch("/api/progress", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: "bookmark", catId: id, subIdx: activeItem.subIdx, num: activeItem.q.num }),
-      });
-    } catch {}
+    postProgress({ type: "bookmark", catId: id, subIdx: activeItem.subIdx, num: activeItem.q.num }).catch(() => {});
   };
   const isBookmarked = (item) => !!item && !!progress?.bookmarks?.[id]?.includes(itemKey(item));
 
@@ -507,30 +481,13 @@ function QuizInner() {
   };
 
   // ================= Listen & Learn =================
-  // (listenQueue + player hook are declared at the top with the other state)
+  // fetch its code while the questions are still loading
+  useEffect(() => { if (mode === "listen") loadListenMode().catch(() => {}); }, [mode]);
 
-  // persist speed + read-options — server for logged-in users (follows the account
-  // across devices), localStorage for guests
-  useEffect(() => {
-    if (lp.provider === undefined) return;      // provider probe not resolved yet
-    if (mode !== "listen") return;              // only persist while the player is in use
-    if (user && !progress) return;              // wait for synced prefs before writing
-    const t = setTimeout(() => {
-      savePrefs(user, { listenRate: lp.rate, listenSpeakOptions: lp.speakOptions });
-    }, 600);
-    return () => clearTimeout(t);
-  }, [lp.rate, lp.speakOptions, lp.provider, user, progress, mode]);
-
-  // apply account-synced prefs once, before first playback
-  const prefsAppliedRef = useRef(false);
-  useEffect(() => {
-    if (prefsAppliedRef.current || !user || !progress || mode !== "listen") return;
-    prefsAppliedRef.current = true;
-    const p = progress.prefs || {};
-    if (lp.speeds.includes(p.listenRate) && p.listenRate !== lp.rate) lp.setRate(p.listenRate);
-    if (typeof p.listenSpeakOptions === "boolean" && p.listenSpeakOptions !== lp.speakOptions) lp.toggleOptions();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, progress, mode]);
+  const saveListenPrefs = (prefs) => {
+    savePrefs(user, prefs);
+    if (user) setProgress((p) => ({ ...p, prefs: { ...p?.prefs, ...prefs } }));
+  };
 
   useEffect(() => {
     if (mode !== "listen" || !cat) return;
@@ -633,17 +590,19 @@ function QuizInner() {
   if (mode === "listen") {
     if (!cat || !listenQueue) return <Loading />;
     return (
-      <ReelFeed
+      <ListenMode
         key={listenBuiltRef.current}
         queue={listenQueue}
-        lp={lp}
+        user={user}
+        progress={progress}
+        onPrefs={saveListenPrefs}
         backHref={backHref}
         practiceHref={`/quiz/${id}?mode=practice&type=${type}${idx ? `&idx=${idx}` : ""}`}
         isBookmarked={isBookmarked}
         onToggleBookmark={toggleBookmark}
       >
         <Toast message={toastMsg} show={toastShow} />
-      </ReelFeed>
+      </ListenMode>
     );
   }
 
@@ -759,7 +718,6 @@ function QuizInner() {
     : Math.round((quiz.mastered / quiz.totalUnique) * 100);
   const groups = isTest ? 0 : quiz.practiceGroups?.length || 0;
   const groupNow = (quiz.practiceGroupIndex ?? 0) + 1;
-  const elapsed = Math.max(0, Math.round((nowTick - quiz.startTime) / 1000));
   const marked = isBookmarked(current);
 
   return (
@@ -784,7 +742,7 @@ function QuizInner() {
             : `Practice${groups ? ` · Checkpoint ${groupNow}/${groups}` : ""} · ${quiz.attempts} ${quiz.attempts === 1 ? "try" : "tries"}`}
         </p>
         {isTest
-          ? <span className="quiz-status" title="Time elapsed"><IconClock />{formatListenTime(elapsed)}</span>
+          ? <Elapsed since={quiz.startTime} />
           : <span className={`quiz-status ${savingNote === "error" ? "bad" : "ok"}`} role="status">
               {savingNote === "saved" && <><IconCheck />Saved</>}
               {savingNote === "error" && "Save failed"}
@@ -816,12 +774,22 @@ function QuizInner() {
           )}
         </div>
         {quiz.answered && <button className="btn xl go" onClick={nextQuestion}>Next<IconArrowRight size={22} /></button>}
-        <p className="kbd-hint">{quiz.answered ? <><kbd>↵</kbd> next</> : <><kbd>1</kbd>–<kbd>4</kbd> answer</>}</p>
+        <p className="kbd-hint">{quiz.answered ? <><kbd>Enter</kbd> next</> : <><kbd>1</kbd>–<kbd>4</kbd> answer</>}</p>
       </div>
 
       <Toast message={toastMsg} show={toastShow} />
     </div>
   );
+}
+
+// The test timer ticks in here, so the question around it is not redrawn every second.
+function Elapsed({ since }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  return <span className="quiz-status" title="Time elapsed"><IconClock />{formatListenTime(Math.max(0, (now - since) / 1000))}</span>;
 }
 
 const Loading = () => <div className="loading" role="status"><span className="spinner" />Loading…</div>;

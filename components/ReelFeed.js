@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import Bar from "@/components/Bar";
@@ -129,6 +129,12 @@ export default function ReelFeed({ queue, lp, backHref, practiceHref, isBookmark
     return () => { delete document.body.dataset.turn; };
   }, [active]);
 
+  // A subject can hold a thousand questions: only the one on screen and its
+  // neighbours have content. The empty pages are made once, so React skips them.
+  const blanks = useMemo(() => queue.map((_, i) => (
+    <section key={i} className="reel-slide" aria-label={`Question ${i + 1} of ${total}`} />
+  )), [queue, total]);
+
   const item = queue[Math.min(active, total - 1)];
   const saved = !ended && isBookmarked(item);
   const pos = Math.min(active + 1, total);
@@ -176,18 +182,15 @@ export default function ReelFeed({ queue, lp, backHref, practiceHref, isBookmark
       )}
 
       <div className="reel-scroller" ref={scrollerRef} onScroll={onScroll}>
-        {queue.map((it, i) => (
+        {blanks.map((blank, i) => Math.abs(i - active) > 1 ? blank : (
           <section key={i} className="reel-slide" aria-label={`Question ${i + 1} of ${total}`}>
-            {/* only the neighbours are rendered; a subject can hold hundreds */}
-            {Math.abs(i - active) <= 1 && (
-              <Slide
-                item={it} current={i === active}
-                phase={lp.isPlaying && lp.qIdx === i && i === active ? lp.phase : "idle"}
-                reveal={!!revealed[i]} onReveal={() => setRevealed((r) => ({ ...r, [i]: true }))}
-              >
-                <ScribbleLayer note={noteFor(i)} version={inkVersion} tool={tool} writing={writing} onChange={bumpInk} />
-              </Slide>
-            )}
+            <Slide
+              item={queue[i]} current={i === active}
+              phase={lp.isPlaying && lp.qIdx === i && i === active ? lp.phase : "idle"}
+              reveal={!!revealed[i]} onReveal={() => setRevealed((r) => ({ ...r, [i]: true }))}
+            >
+              <ScribbleLayer note={noteFor(i)} version={inkVersion} tool={tool} writing={writing} onChange={bumpInk} />
+            </Slide>
           </section>
         ))}
         <section className="reel-slide reel-end" aria-label="End of set">

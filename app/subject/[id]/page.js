@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
+import { fetchSubjects, lastSubjects, useProgress } from "@/lib/api-client";
 import { readCheckpoint, removeCheckpoint, isSaneCheckpoint } from "@/lib/checkpoint";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import {
@@ -15,14 +16,17 @@ const MODES = [
   { id: "listen", title: "Listen & Learn", desc: "One question per screen. Tap play to hear the question, options, answer and explanation, then swipe up for the next. Write on the page with your pen; scribbles clear when you leave.", Icon: IconHeadphones },
 ];
 
+// The outline of a subject only has `count` per chapter; the full one has the questions.
+const countOf=(sc)=>sc.questions?.length ?? sc.count ?? 0;
+
 export default function SubjectPage(){
   const { id } = useParams();
-  const [cat,setCat]=useState(null);
+  const [cat,setCat]=useState(()=>lastSubjects()?.categories?.find(c=>c.id===id)||null);
   const [loadError,setLoadError]=useState(null);
   const [mode,setMode]=useState("test");
   const [search,setSearch]=useState("");
   const [chFilter,setChFilter]=useState("all");
-  const [progress,setProgress]=useState(null);
+  const progress=useProgress();
   const [checkpoint,setCheckpoint]=useState(null);
   const [confirmDelete,setConfirmDelete]=useState(false);
   const { user } = useAuth();
@@ -30,10 +34,17 @@ export default function SubjectPage(){
 
   // remember the last study mode the learner picked
   useEffect(()=>{ try{ const m=localStorage.getItem("qh-mode"); if(MODES.some(x=>x.id===m)) setMode(m); }catch{} },[]);
+  // Listen has its own code file: have it ready before a chapter is tapped
+  useEffect(()=>{ if(mode==="listen") import("@/components/ListenMode").catch(()=>{}); },[mode]);
   const chooseMode=(m)=>{ setMode(m); try{ localStorage.setItem("qh-mode",m); }catch{} };
 
+  // The small outline draws the page; the questions follow. They are needed for
+  // searching question text, and a quiz opened from here finds them cached.
   const load=(opts)=>{
     setLoadError(null);
+    fetchSubjects()
+      .then(d=>setCat(cur=>cur || d.categories?.find(c=>c.id===id) || null))
+      .catch(()=>{});
     fetch(`/api/questions?id=${id}`,opts)
       .then(r=>{ if(!r.ok) throw new Error("Could not load this subject."); return r.json(); })
       .then(d=>{ if(!d.category) throw new Error("Subject not found."); setCat(d.category); })
@@ -41,10 +52,6 @@ export default function SubjectPage(){
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(()=>{ load(); },[id]);
-  useEffect(()=>{
-    if(user) fetch("/api/progress").then(r=>r.json()).then(d=>setProgress(d.progress)).catch(()=>{});
-    else setProgress(null);
-  },[user]);
   // practice checkpoint for this subject (server for users, localStorage for guests)
   useEffect(()=>{
     const cp=readCheckpoint(user, id, progress);
@@ -84,12 +91,12 @@ export default function SubjectPage(){
     </div>
   );
 
-  const totalQ=cat.subcats.reduce((a,s)=>a+s.questions.length,0);
+  const totalQ=cat.subcats.reduce((a,s)=>a+countOf(s),0);
   const scores=progress?.bestScores?.[cat.id]||{};
   const attempts=progress?.attemptCounts?.[cat.id]||{};
   const q=search.trim().toLowerCase();
   const filtered=cat.subcats.map((sc,i)=>({sc,i}))
-    .filter(({sc})=> !q || sc.name.toLowerCase().includes(q) || sc.questions.some(qq=>qq.text.toLowerCase().includes(q)))
+    .filter(({sc})=> !q || sc.name.toLowerCase().includes(q) || sc.questions?.some(qq=>qq.text.toLowerCase().includes(q)))
     .filter(({i})=> chFilter==="all" || (chFilter==="new" ? !scores[String(i)] : chFilter==="weak" ? (scores[String(i)] && scores[String(i)].pct<70) : !!scores[String(i)]));
   const bookCount=(progress?.bookmarks?.[cat.id]||[]).length;
   const missCount=Object.values(progress?.missCounts?.[cat.id]||{}).filter(v=>v>0).length;
@@ -186,7 +193,7 @@ export default function SubjectPage(){
                 <span className="row-num">{i+1}</span>
                 <span className="row-main">
                   <b>{sc.name}</b>
-                  <small>{sc.questions.length} questions{tries>0 && <> · <em>tested {tries}×</em></>}</small>
+                  <small>{countOf(sc)} questions{tries>0 && <> · <em>tested {tries}×</em></>}</small>
                 </span>
                 {best && <span className="row-end"><b className={best.pct<70?"low":""}>{best.pct}%</b><small>{best.correct}/{best.total}</small></span>}
                 <IconArrowRight/>

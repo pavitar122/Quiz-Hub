@@ -2,20 +2,21 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
+import { fetchSettings, fetchSubjects, lastSubjects, useProgress } from "@/lib/api-client";
 import Counter from "@/components/Counter";
 import Bar from "@/components/Bar";
 import { listCheckpoints } from "@/lib/checkpoint";
 import { IconSearch, IconPlay, IconArrowRight, IconBolt, IconCheck } from "@/components/Icons";
 
 export default function HomePage(){
-  const [cats,setCats]=useState([]);
-  const [groups,setGroups]=useState([]);
+  const [cats,setCats]=useState(()=>lastSubjects()?.categories||[]);
+  const [groups,setGroups]=useState(()=>lastSubjects()?.groups||[]);
   const [activeApp,setActiveApp]=useState("civil1");
   const [search,setSearch]=useState("");
   const [filter,setFilter]=useState("all");
   const [sort,setSort]=useState("default");
-  const [progress,setProgress]=useState(null);
-  const [loading,setLoading]=useState(true);
+  const progress=useProgress();
+  const [loading,setLoading]=useState(()=>!lastSubjects());
   const [loadError,setLoadError]=useState(null);
   const [goal,setGoal]=useState(30);
   const { user } = useAuth();
@@ -34,19 +35,18 @@ export default function HomePage(){
   },[]);
   // The daily goal is set by admins for everyone.
   useEffect(()=>{
-    fetch("/api/settings",{cache:"no-store"}).then(r=>r.json())
+    fetchSettings()
       .then(d=>{ const g=Number(d.dailyGoal); if(Number.isInteger(g)&&g>0) setGoal(g); })
       .catch(()=>{});
   },[]);
 
   const loadMeta=()=>{
-    setLoading(true);
+    if(!lastSubjects()) setLoading(true); // coming back: keep the list on screen
     setLoadError(null);
     // Lightweight metadata only (titles/descriptions/counts) — the homepage
     // never needs full question text, and this keeps the initial load fast
     // however large the question bank grows.
-    fetch("/api/questions?meta=1")
-      .then(r=>{ if(!r.ok) throw new Error("Could not load subjects."); return r.json(); })
+    fetchSubjects()
       .then(d=>{
         setCats(d.categories||[]);
         setGroups(d.groups||[]);
@@ -56,10 +56,6 @@ export default function HomePage(){
       .catch(e=>{ setLoadError(e.message||"Something went wrong while loading."); setLoading(false); });
   };
   useEffect(loadMeta,[]);
-  useEffect(()=>{
-    if(user) fetch("/api/progress").then(r=>r.json()).then(d=>setProgress(d.progress)).catch(()=>{});
-    else setProgress(null);
-  },[user]);
 
   const groupCats = cats.filter(c=>c.group===activeApp);
   const q=search.trim().toLowerCase();

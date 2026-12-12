@@ -31,12 +31,14 @@ quiz-app/
 │       └── admin/subjects, admin/import
 ├── lib/
 │   ├── db.js                   Mongoose connect (cached)
+│   ├── api-client.js           Browser requests shared by pages (subjects, settings, progress queue)
 │   ├── auth.js                 JWT sign/verify + cookie helpers
 │   └── questions.js            loadAllCategories(), getCategoryById(), saveCategory(), deleteCategory() — all backed by the Mongo `Category` model
 ├── models/
 │   ├── User.js                 {name,email,passwordHash,role}
 │   └── Progress.js             {userId, bestScores, bookmarks, missCounts, mastery, stats, hiddenCategories}
 ├── components/               Navbar, Logo, Icons, Bar, SplashScreen (intro), AuthShell, dialogs
+├── components/ListenMode.js  Listen & Learn entry, loaded only in listen mode
 ├── hooks/useListenPlayer.js  Listen & Learn engine (cloud TTS or device voice)
 ├── components/ReelFeed.js    Listen & Learn screen (one question per swipe)
 ├── components/ScribbleLayer.js  Temporary pen / finger writing on a question
@@ -260,7 +262,7 @@ Checked `js/app.js`, `index.html`, `data/*.js` and `css/styles.css`:
 
 ## Scripts
 
-- `npm run dev` — dev server (requires `MONGODB_URI`)
+- `npm run dev` — dev server (requires `MONGODB_URI`); compiles pages as you open them, so it is much slower than the real app
 - `npm run build` — production build (will warn if `MONGODB_URI` not set, but build still succeeds for pages that don't need DB at build time)
 - `npm start` — production start
 
