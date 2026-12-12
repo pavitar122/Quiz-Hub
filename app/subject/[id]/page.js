@@ -3,18 +3,16 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
-import { monogram, toneOf } from "@/lib/badge";
 import { readCheckpoint, removeCheckpoint, isSaneCheckpoint } from "@/lib/checkpoint";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import {
-  IconArrowLeft, IconArrowRight, IconSearch, IconTarget, IconRepeat, IconHeadphones, IconCheck,
-  IconLayers, IconShuffle, IconStar, IconPlay, IconBook, IconShield,
+  IconArrowLeft, IconArrowRight, IconSearch, IconTarget, IconRepeat, IconHeadphones, IconPlay,
 } from "@/components/Icons";
 
 const MODES = [
   { id: "test", title: "Test", desc: "Answer once, get scored. Builds your daily count.", Icon: IconTarget },
   { id: "practice", title: "Practice", desc: "Wrong answers come back until mastered. Auto-saved.", Icon: IconRepeat },
-  { id: "listen", title: "Listen & Learn", desc: "Swipe through questions, listen and write notes.", Icon: IconHeadphones },
+  { id: "listen", title: "Listen & Learn", desc: "One question per screen. Tap play to hear the question, options, answer and explanation, then swipe up for the next. Write on the page with your pen; scribbles clear when you leave.", Icon: IconHeadphones },
 ];
 
 export default function SubjectPage(){
@@ -37,7 +35,7 @@ export default function SubjectPage(){
   const load=(opts)=>{
     setLoadError(null);
     fetch(`/api/questions?id=${id}`,opts)
-      .then(r=>{ if(!r.ok) throw new Error("Could not load this subject"); return r.json(); })
+      .then(r=>{ if(!r.ok) throw new Error("Could not load this subject."); return r.json(); })
       .then(d=>{ if(!d.category) throw new Error("Subject not found."); setCat(d.category); })
       .catch(e=>setLoadError(e.message||"Something went wrong while loading."));
   };
@@ -63,14 +61,15 @@ export default function SubjectPage(){
     return ()=>window.removeEventListener("keydown",onKey);
   },[]);
 
+  const back = <Link href="/" className="back-link"><IconArrowLeft/>All subjects</Link>;
+
   if(loadError) return (
     <>
-      <div className="top-bar"><Link href="/" className="back-link"><IconArrowLeft size={16}/>All subjects</Link></div>
-      <div className="error-card">
-        <span className="dwg-tag">Loading failed</span>
+      {back}
+      <div className="message">
         <h2>Couldn&apos;t load this subject</h2>
         <p>{loadError} Check your connection and try again.</p>
-        <div className="btn-row center">
+        <div className="btn-row">
           <button className="btn" onClick={()=>{ setCat(null); load({cache:"reload"}); }}>Try again</button>
           <Link href="/" className="btn secondary">Home</Link>
         </div>
@@ -79,19 +78,12 @@ export default function SubjectPage(){
   );
 
   if(!cat) return (
-    <>
-      <div className="skeleton skeleton-line w-40" style={{height:34,width:150,borderRadius:99,marginBottom:18}}></div>
-      <div className="skeleton skeleton-hero" style={{height:170}}></div>
-      <div className="skeleton-grid" style={{marginBottom:20}}>
-        {Array.from({length:3}).map((_,i)=><div key={i} className="skeleton skeleton-card" style={{height:80}}></div>)}
-      </div>
-      <div className="skeleton-grid">
-        {Array.from({length:4}).map((_,i)=><div key={i} className="skeleton skeleton-card" style={{animationDelay:(i*0.04)+"s"}}></div>)}
-      </div>
-    </>
+    <div role="status" aria-label="Loading" style={{paddingTop:56}}>
+      <div className="skeleton" style={{height:120,marginBottom:32}}></div>
+      {Array.from({length:7}).map((_,i)=><div key={i} className="skeleton" style={{height:56}}></div>)}
+    </div>
   );
 
-  const tone=toneOf(cat.title);
   const totalQ=cat.subcats.reduce((a,s)=>a+s.questions.length,0);
   const scores=progress?.bestScores?.[cat.id]||{};
   const attempts=progress?.attemptCounts?.[cat.id]||{};
@@ -106,150 +98,103 @@ export default function SubjectPage(){
   const fullAttempts=attempts["FULL"]||0;
   const randomAttempts=attempts["RANDOM"]||0;
   const chaptersDone=cat.subcats.filter((_,i)=>scores[String(i)]).length;
+  // finished tests of a whole chapter; results from before the counter existed count as one
+  const testedTimes=(i)=>Math.max(attempts[String(i)]||0, scores[String(i)] ? 1 : 0);
 
   const cpDone=checkpoint?.completedCount||0;
   const cpTotal=checkpoint?.totalUnique||0;
   const cpPct=cpTotal>0?Math.round((cpDone/cpTotal)*100):0;
   const cpBase=`/quiz/${cat.id}?mode=practice&type=${checkpoint?.type||"full"}${checkpoint?.idx!=null?`&idx=${checkpoint.idx}`:""}`;
-  const modeLabel=MODES.find(m=>m.id===mode)?.title;
+  const activeMode=MODES.find(m=>m.id===mode);
+  const quizHref=(type)=>`/quiz/${cat.id}?mode=${mode}&type=${type}`;
 
   return (
     <>
-      <div className="top-bar">
-        <Link href="/" className="back-link"><IconArrowLeft size={16}/>All subjects</Link>
-        {user?.role==="admin" && <Link href="/admin" className="back-link"><IconShield size={15}/>Admin</Link>}
-      </div>
+      {back}
 
-      <section className="subject-hero">
-        <span className="cat-icon" style={{"--tone":tone}}>{monogram(cat.title)}</span>
-        <div style={{minWidth:0,flex:1}}>
-          <span className="dwg-tag">Subject overview</span>
-          <h1>{cat.title}</h1>
-          {cat.description && <p>{cat.description}</p>}
-          <div className="meta-pills">
-            <span className="pill soft"><IconBook size={14}/>{cat.subcats.length} chapters</span>
-            <span className="pill soft"><IconLayers size={14}/>{totalQ.toLocaleString()} questions</span>
-            {user && <span className="pill accent"><IconCheck size={14}/>{chaptersDone}/{cat.subcats.length} chapters tested</span>}
-            {fullBest && <span className="pill ok"><IconTarget size={14}/>Full run best {fullBest.pct}%</span>}
-          </div>
-        </div>
+      <section className="intro">
+        <h1>{cat.title}</h1>
+        {cat.description && <p className="muted">{cat.description}</p>}
+        <p className="facts">
+          <b>{cat.subcats.length}</b> chapters · <b>{totalQ.toLocaleString()}</b> questions
+          {user && <> · <b>{chaptersDone} of {cat.subcats.length}</b> tested</>}
+          {fullBest && <> · full run best <b>{fullBest.pct}%</b></>}
+        </p>
       </section>
 
       {checkpoint && (
-        <div className="resume-card">
-          <span className="dwg-tag">Saved practice session</span>
-          <h2 className="resume-title">Continue where you left off?</h2>
-          <p className="resume-sub">You were on question {Math.min(cpTotal, cpDone+1)} of {cpTotal} in <b>{cat.title}</b>.</p>
-          <div className="resume-progress">
-            <span>{cpDone}/{cpTotal}</span>
-            <div className="bar"><div className="fill" style={{width:cpPct+"%"}}></div></div>
-            <span>{cpPct}%</span>
+        <section className="saved" aria-label="Saved practice session">
+          <div className="row-main">
+            <b>Saved practice session</b>
+            <small>Question {Math.min(cpTotal, cpDone+1)} of {cpTotal} · {cpPct}%</small>
           </div>
-          <div className="resume-actions" style={{marginTop:14}}>
-            <Link href={cpBase+"&resume=1"} className="btn"><IconPlay size={14}/>Resume practice</Link>
-            <Link href={cpBase} className="btn secondary" onClick={()=>removeCheckpoint(user, id)}>Start over</Link>
-            <button className="btn ghost" onClick={()=>setConfirmDelete(true)}>Delete</button>
-          </div>
-        </div>
+          <button className="btn ghost" onClick={()=>setConfirmDelete(true)}>Delete</button>
+          <Link href={cpBase} className="btn ghost" onClick={()=>removeCheckpoint(user, id)}>Start over</Link>
+          <Link href={cpBase+"&resume=1"} className="btn"><IconPlay size={16}/>Resume</Link>
+        </section>
       )}
 
-      <div className="section-head" style={{marginTop:6}}><div><h2>Choose how to study</h2></div></div>
-      <div className="mode-cards" role="radiogroup" aria-label="Study mode">
-        {MODES.map(({id:mid,title,desc,Icon})=>(
-          <button key={mid} className={`mode-card ${mode===mid?"active":""}`} role="radio" aria-checked={mode===mid} onClick={()=>chooseMode(mid)}>
-            <span className="stat-icon"><Icon/></span>
-            <span><span className="mc-title">{title}</span><span className="mc-desc">{desc}</span></span>
-            <span className="mc-check"><IconCheck size={12}/></span>
-          </button>
-        ))}
-      </div>
-      {mode==="listen" && (
-        <div className="mode-note">
-          <IconHeadphones/>
-          <div>One question per screen. Tap play to hear it — <b>Question → Options → Answer → Explanation</b> — stay as long as you like, then swipe up for the next. Write on the page with your pen; your scribbles clear when you leave.</div>
+      <section className="section">
+        <h2>How do you want to study?</h2>
+        <div className="seg strong" role="radiogroup" aria-label="Study mode" style={{"--n":MODES.length,"--at":MODES.findIndex(m=>m.id===mode)}}>
+          {MODES.map(({id:mid,title,Icon})=>(
+            <button key={mid} className={mode===mid?"on":""} role="radio" aria-checked={mode===mid} onClick={()=>chooseMode(mid)}><Icon size={20}/>{title}</button>
+          ))}
         </div>
-      )}
+        <p key={mode} className="muted swap">{activeMode.desc}</p>
+        <div className="pair starts">
+          <StartRow href={quizHref("full")} title="Full subject">All {totalQ.toLocaleString()} questions{fullBest ? ` · last ${fullBest.correct}/${fullBest.total}`:""}{fullAttempts>0 ? ` · ${fullAttempts}×`:""}</StartRow>
+          <StartRow href={quizHref("random")} title="Random 30">Mix from every chapter{randomBest ? ` · last ${randomBest.pct}%`:""}{randomAttempts>0 ? ` · ${randomAttempts}×`:""}</StartRow>
+          <StartRow href={quizHref("bookmarked")} title="Bookmarked" off={bookCount===0}>{bookCount} saved</StartRow>
+          <StartRow href={quizHref("missed")} title="Smart review" off={missCount===0}>{missCount} past misses</StartRow>
+        </div>
+      </section>
 
-      <div className="start-grid">
-        <Link href={`/quiz/${cat.id}?mode=${mode}&type=full`}>
-          <div className="action-card primary">
-            <span className="stat-icon"><IconLayers/></span>
-            <div style={{minWidth:0}}>
-              <h3>Full subject · {modeLabel}</h3>
-              <div className="ac-meta">All {totalQ.toLocaleString()} questions{fullBest ? ` · last ${fullBest.correct}/${fullBest.total}`:""}{fullAttempts>0 ? ` · ${fullAttempts}× attempted`:""}</div>
-            </div>
-            <IconArrowRight className="go"/>
-          </div>
-        </Link>
-        <Link href={`/quiz/${cat.id}?mode=${mode}&type=random`}>
-          <div className="action-card">
-            <span className="stat-icon teal"><IconShuffle/></span>
-            <div style={{minWidth:0}}>
-              <h3>Random 30</h3>
-              <div className="ac-meta">Shuffled mix from every chapter{randomBest ? ` · last ${randomBest.pct}%`:""}{randomAttempts>0 ? ` · ${randomAttempts}×`:""}</div>
-            </div>
-            <IconArrowRight className="go"/>
-          </div>
-        </Link>
-      </div>
-      <div className="start-grid compact" style={{marginBottom:6}}>
-        <Link href={`/quiz/${cat.id}?mode=${mode}&type=bookmarked`} aria-disabled={bookCount===0} tabIndex={bookCount===0?-1:undefined} style={bookCount===0?{pointerEvents:"none"}:undefined}>
-          <div className={`action-card ${bookCount===0?"disabled":""}`}>
-            <span className="stat-icon amber"><IconStar/></span>
-            <div style={{minWidth:0}}><h3>Bookmarked</h3><div className="ac-meta">{bookCount} saved</div></div>
-            <IconArrowRight className="go"/>
-          </div>
-        </Link>
-        <Link href={`/quiz/${cat.id}?mode=${mode}&type=missed`} aria-disabled={missCount===0} tabIndex={missCount===0?-1:undefined} style={missCount===0?{pointerEvents:"none"}:undefined}>
-          <div className={`action-card ${missCount===0?"disabled":""}`}>
-            <span className="stat-icon green"><IconRepeat/></span>
-            <div style={{minWidth:0}}><h3>Smart review</h3><div className="ac-meta">{missCount} past misses</div></div>
-            <IconArrowRight className="go"/>
-          </div>
-        </Link>
-      </div>
-
-      <div className="section-head">
-        <div><h2>Chapters</h2><p>Start any chapter in {modeLabel} mode.</p></div>
-        <span className="aside">{filtered.length} of {cat.subcats.length}</span>
-      </div>
-      <div className="toolbar">
-        <label className="searchbar">
-          <IconSearch/>
-          <input ref={searchRef} type="text" placeholder="Search chapters or question text…" value={search} onChange={e=>setSearch(e.target.value)} aria-label="Search chapters" />
-          <kbd className="hide-xs">/</kbd>
-        </label>
-        {user && (
-          <div className="filter-chips">
-            <button className={chFilter==="all"?"active":""} onClick={()=>setChFilter("all")}>All</button>
-            <button className={chFilter==="new"?"active":""} onClick={()=>setChFilter("new")}>Not tested</button>
-            <button className={chFilter==="weak"?"active":""} onClick={()=>setChFilter("weak")}>Below 70%</button>
-            <button className={chFilter==="tested"?"active":""} onClick={()=>setChFilter("tested")}>Tested</button>
-          </div>
+      <section className="section">
+        <div className="head">
+          <h2>Chapters</h2>
+          <span>Opens in <b>{activeMode.title}</b> · {filtered.length} of {cat.subcats.length}</span>
+        </div>
+        <div className="tools">
+          <label className="search">
+            <IconSearch size={20}/>
+            <input ref={searchRef} type="text" placeholder="Search chapters or question text" value={search} onChange={e=>setSearch(e.target.value)} aria-label="Search chapters" />
+            <kbd>/</kbd>
+          </label>
+          {user && (
+            <select className="field" value={chFilter} onChange={e=>setChFilter(e.target.value)} aria-label="Filter chapters">
+              <option value="all">All</option>
+              <option value="new">Not tested</option>
+              <option value="weak">Below 70%</option>
+              <option value="tested">Tested</option>
+            </select>
+          )}
+        </div>
+        {chaptersDone>0 && (
+          <p className="legend" aria-label="Green shows how many times you finished a chapter's test">
+            Tested <span><i className="t1"/>once</span><span><i className="t2"/>twice</span><span><i className="t3"/>3× or more</span>
+          </p>
         )}
-      </div>
-      <div className="subcat-grid">
-        {filtered.length===0 ? (
-          <div className="empty-state"><IconSearch size={28}/><b>No chapters match</b>Try a different search or filter.</div>
-        ) : filtered.map(({sc,i})=>{
+        <div className="list">
+          {filtered.length===0 ? (
+            <div className="empty"><b>No chapters match</b>Try a different search or filter.</div>
+          ) : filtered.map(({sc,i})=>{
             const best=scores[String(i)];
-            const tries=attempts[String(i)]||0;
-            const pct=best?best.pct:0;
+            const tries=testedTimes(i);
             return (
-              <Link key={i} href={`/quiz/${cat.id}?mode=${mode}&type=sub&idx=${i}`}>
-                <div className="subcat-card">
-                  <div className="subcat-card-head">
-                    <span className="ch-num">CH {String(i+1).padStart(2,"0")}</span>
-                    {tries>0 && <span className="attempt-count">Tested {tries}×</span>}
-                  </div>
-                  <h3>{sc.name}</h3>
-                  <div className="row"><span>{sc.questions.length} questions</span>{best ? <span className="best">{best.correct}/{best.total} · {best.pct}%</span> : <span>Not tested</span>}</div>
-                  <div className="mini-bar"><div className="mini-bar-fill" style={{width:pct+"%"}}></div></div>
-                </div>
+              <Link key={i} href={`${quizHref("sub")}&idx=${i}`} className={`row ${tries ? `tested t${Math.min(tries,3)}` : ""}`}>
+                <span className="row-num">{i+1}</span>
+                <span className="row-main">
+                  <b>{sc.name}</b>
+                  <small>{sc.questions.length} questions{tries>0 && <> · <em>tested {tries}×</em></>}</small>
+                </span>
+                {best && <span className="row-end"><b className={best.pct<70?"low":""}>{best.pct}%</b><small>{best.correct}/{best.total}</small></span>}
+                <IconArrowRight/>
               </Link>
             );
           })}
-      </div>
+        </div>
+      </section>
 
       <ConfirmDialog
         open={confirmDelete}
@@ -261,5 +206,15 @@ export default function SubjectPage(){
         onCancel={()=>setConfirmDelete(false)}
       />
     </>
+  );
+}
+
+// One way to start the subject. `off` keeps it visible but not pressable.
+function StartRow({ href, title, off=false, children }){
+  return (
+    <Link href={href} className={`row ${off?"off":""}`} aria-disabled={off} tabIndex={off?-1:undefined}>
+      <span className="row-main"><b>{title}</b><small>{children}</small></span>
+      <IconArrowRight/>
+    </Link>
   );
 }

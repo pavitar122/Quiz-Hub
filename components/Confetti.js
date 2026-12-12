@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 
-const COLORS = ["var(--accent)", "var(--accent2)", "var(--correct)", "var(--star)", "var(--ink-deep)"];
+const COLORS = ["var(--accent)", "var(--ok)", "var(--ink)", "var(--edge)"];
 const SHAPES = ["rect", "circle", "strip"];
 
 function rand(min, max) {
@@ -35,12 +35,11 @@ export default function Confetti({ count = 44 }) {
   if (!mounted) return null;
 
   return createPortal(
-    <div className="celebration-layer" aria-hidden="true">
-      <div className="confetti-rain">
+    <div className="confetti" aria-hidden="true">
         {pieces.map(p => (
-          <span
+          <i
             key={p.id}
-            className={`confetti-piece ${p.shape}`}
+            className={p.shape}
             style={{
               left: p.left + "%",
               width: p.width + "px",
@@ -53,7 +52,6 @@ export default function Confetti({ count = 44 }) {
             }}
           />
         ))}
-      </div>
     </div>,
     document.body
   );

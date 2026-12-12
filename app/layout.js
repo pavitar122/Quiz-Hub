@@ -8,7 +8,7 @@ import localFont from "next/font/local";
 
 // The font files live in app/fonts, so a build never depends on Google Fonts:
 // next/font/google crashed a deploy when Google returned a font URL without a
-// file extension. Both are variable fonts, one file for every weight.
+// file extension. They are variable fonts, one file for every weight.
 const jakarta = localFont({ src: "./fonts/plus-jakarta-sans-latin.woff2", weight: "400 800", variable: "--font-jakarta", display: "swap" });
 // Extra characters such as the rupee sign; only fetched by pages that use them.
 const jakartaExt = localFont({
@@ -16,7 +16,6 @@ const jakartaExt = localFont({
   preload: false, adjustFontFallback: false,
   declarations: [{ prop: "unicode-range", value: "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF" }],
 });
-const jbMono = localFont({ src: "./fonts/jetbrains-mono-latin.woff2", weight: "500 600", variable: "--font-jbmono", display: "swap" });
 
 // Runs synchronously before first paint so the dark/light theme is applied
 // immediately instead of flashing the default theme and then switching.
@@ -66,8 +65,8 @@ export const viewport = {
   initialScale: 1,
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: dark)", color: "#0a0e1a" },
-    { media: "(prefers-color-scheme: light)", color: "#f5f6fb" },
+    { media: "(prefers-color-scheme: dark)", color: "#121316" },
+    { media: "(prefers-color-scheme: light)", color: "#f5f6fa" },
   ],
 };
 
@@ -81,7 +80,7 @@ export default function RootLayout({ children }) {
         <meta name="apple-mobile-web-app-title" content="Quiz Hub" />
         <script dangerouslySetInnerHTML={{ __html: BOOT_SCRIPT }} />
       </head>
-      <body className={`${jakarta.variable} ${jakartaExt.variable} ${jbMono.variable}`}>
+      <body className={`${jakarta.variable} ${jakartaExt.variable}`}>
         <SplashScreen />
         <AuthProvider>
           <Navbar />

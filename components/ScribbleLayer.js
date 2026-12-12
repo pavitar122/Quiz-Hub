@@ -20,7 +20,7 @@ let penSeen = false;
 const inkColor = (key) => {
   if (key === "blue") return "#3b82f6";
   if (key === "red") return "#ef4444";
-  return getComputedStyle(document.documentElement).getPropertyValue("--ink-deep").trim() || "#111";
+  return getComputedStyle(document.documentElement).getPropertyValue("--ink").trim() || "#111";
 };
 
 function distToSegment(p, a, b) {

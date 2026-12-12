@@ -3,8 +3,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { useState, useEffect, useRef } from "react";
-import { Wordmark } from "@/components/Logo";
-import { IconHome, IconShield, IconSun, IconMoon, IconLogout, IconUser } from "@/components/Icons";
+import { LogoMark } from "@/components/Logo";
+import { IconHome, IconShield, IconSun, IconMoon, IconLogout } from "@/components/Icons";
 
 function initials(user) {
   const src = (user?.name || user?.email || "?").trim();
@@ -43,53 +43,50 @@ export default function Navbar() {
 
   const toggle = () => {
     const nd = !isDark;
+    const apply = () => document.documentElement.classList.toggle("dark", nd);
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (document.startViewTransition && !still) document.startViewTransition(apply); // crossfade
+    else apply();
     setIsDark(nd);
-    document.documentElement.classList.toggle("dark", nd);
     try { localStorage.setItem("theme", nd ? "dark" : "light"); } catch {}
   };
 
   const isAdmin = user?.role === "admin";
 
+  // a question gets the whole screen; the quiz has its own header
+  if (pathname.startsWith("/quiz/")) return null;
+
   return (
     <header className={`navbar ${scrolled ? "scrolled" : ""}`}>
       <div className="nav-inner">
-        <div className="nav-left">
-          <Link href="/" className="brand" aria-label="Quiz Hub home"><Wordmark size={34} /></Link>
-          <nav className="nav-links" aria-label="Main">
-            <Link href="/" className={`nav-link ${pathname === "/" ? "current" : ""}`}><IconHome size={16} />Home</Link>
-            {isAdmin && <Link href="/admin" className={`nav-link ${pathname === "/admin" ? "current" : ""}`}><IconShield size={16} />Admin</Link>}
-          </nav>
-        </div>
-        <div className="nav-actions">
-          <button className="icon-btn theme-toggle" onClick={toggle} title={isDark ? "Switch to light mode" : "Switch to dark mode"} aria-label="Toggle theme">
-            {isDark ? <IconSun /> : <IconMoon />}
+        <Link href="/" className="brand" aria-label="Quiz Hub home"><LogoMark />Quiz Hub</Link>
+        <nav className="nav-actions" aria-label="Main">
+          {isAdmin && <Link href="/admin" className="nav-link" aria-current={pathname === "/admin" ? "page" : undefined}>Admin</Link>}
+          <button className="icon-btn" onClick={toggle} title={isDark ? "Switch to light mode" : "Switch to dark mode"} aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}>
+            {isDark ? <IconSun size={22} /> : <IconMoon size={22} />}
           </button>
           {user ? (
-            <div className="avatar-wrap" ref={menuRef}>
-              <button className="avatar-btn" onClick={() => setMenuOpen((o) => !o)} aria-haspopup="menu" aria-expanded={menuOpen}>
+            <div className="menu-wrap" ref={menuRef}>
+              <button className="icon-btn" onClick={() => setMenuOpen((o) => !o)} aria-label="Account menu" aria-haspopup="menu" aria-expanded={menuOpen}>
                 <span className="avatar">{initials(user)}</span>
-                <span className="avatar-name">{user.name || user.email}</span>
               </button>
               {menuOpen && (
                 <div className="menu" role="menu">
-                  <div className="menu-head">
-                    <span className="avatar lg">{initials(user)}</span>
-                    <span className="who"><b>{user.name || "Learner"}</b><span>{user.email}</span></span>
-                  </div>
-                  <Link href="/" className="menu-item only-mobile" role="menuitem"><IconHome />Home</Link>
+                  <div className="menu-head"><b>{user.name || "Learner"}</b><span>{user.email}</span></div>
+                  <Link href="/" className="menu-item" role="menuitem"><IconHome />Home</Link>
                   {isAdmin && <Link href="/admin" className="menu-item" role="menuitem"><IconShield />Admin panel</Link>}
                   <button className="menu-item" role="menuitem" onClick={toggle}>{isDark ? <IconSun /> : <IconMoon />}{isDark ? "Light mode" : "Dark mode"}</button>
-                  <button className="menu-item danger" role="menuitem" onClick={() => { setMenuOpen(false); logout(); }}><IconLogout />Log out</button>
+                  <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); logout(); }}><IconLogout />Log out</button>
                 </div>
               )}
             </div>
           ) : (
             <>
-              <Link href="/auth/login" className="btn small secondary"><IconUser size={16} />Log in</Link>
-              <Link href="/auth/signup" className="btn small grad hide-xs">Sign up</Link>
+              <Link href="/auth/login" className="btn secondary">Log in</Link>
+              <Link href="/auth/signup" className="btn hide-xs">Sign up</Link>
             </>
           )}
-        </div>
+        </nav>
       </div>
     </header>
   );

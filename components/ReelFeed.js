@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
+import Bar from "@/components/Bar";
 import ScribbleLayer, { newNote } from "@/components/ScribbleLayer";
 import {
   IconArrowLeft, IconArrowDown, IconArrowUp, IconCheck, IconEdit, IconEraser, IconPause, IconPlay,
@@ -14,7 +15,6 @@ import {
 const letter = (i) => String.fromCharCode(65 + i);
 const PENS = [["ink", "Dark pen"], ["blue", "Blue pen"], ["red", "Red pen"]];
 const PHASES = ["question", "options", "answer", "expl"];
-const SHORT_OPTION = 26;  // characters; up to this, options sit two in a row
 const LONG_QUESTION = 130; // characters; beyond this the type steps down
 const SETTLE_MS = 160; // wait for the swipe to land before switching the audio
 
@@ -123,6 +123,12 @@ export default function ReelFeed({ queue, lp, backHref, practiceHref, isBookmark
     setWriting(!writing);
   };
 
+  // the colours behind the glass move a little with every question
+  useEffect(() => {
+    document.body.dataset.turn = active % 4;
+    return () => { delete document.body.dataset.turn; };
+  }, [active]);
+
   const item = queue[Math.min(active, total - 1)];
   const saved = !ended && isBookmarked(item);
   const pos = Math.min(active + 1, total);
@@ -139,32 +145,32 @@ export default function ReelFeed({ queue, lp, backHref, practiceHref, isBookmark
   const inkButtons = (
     <>
       <button onClick={undo} disabled={!canUndo} aria-label="Undo" title="Undo"><IconUndo size={22} /></button>
-      <button onClick={clear} disabled={!hasInk} aria-label="Clear all writing" title="Clear all writing"><IconTrash size={21} /></button>
+      <button onClick={clear} disabled={!hasInk} aria-label="Clear all writing" title="Clear all writing"><IconTrash size={22} /></button>
     </>
   );
 
   return createPortal(
-    <div className={`reel ${writing ? "writing" : ""}`} style={{ "--drift": `${Math.round(Math.sin(active * 1.7) * 22)}vw` }}>
-      <header className="reel-head">
-        <Link href={backHref} className="reel-back" aria-label="Back to subject"><IconArrowLeft size={20} /></Link>
-        <div className="reel-where"><b>{item.subName}</b><span>Question {pos} of {total}</span></div>
+    <div className={`reel ${writing ? "writing" : ""}`}>
+      <header className="quiz-head">
+        <Link href={backHref} className="icon-btn" aria-label="Back to subject"><IconArrowLeft size={22} /></Link>
+        <div
+          className="reel-jump" role="slider" aria-label="Question progress — tap to jump" aria-valuemin={1} aria-valuemax={total} aria-valuenow={pos}
+          onClick={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            scrollToIndex(Math.min(total - 1, Math.max(0, Math.floor(((e.clientX - rect.left) / rect.width) * total))));
+          }}
+        >
+          <Bar pct={(pos / total) * 100} />
+        </div>
+        <span>{pos} of {total}</span>
       </header>
-      <div
-        className="reel-progress" role="slider" aria-label="Question progress — tap to jump" aria-valuemin={1} aria-valuemax={total} aria-valuenow={pos}
-        onClick={(e) => {
-          const rect = e.currentTarget.getBoundingClientRect();
-          scrollToIndex(Math.min(total - 1, Math.max(0, Math.floor(((e.clientX - rect.left) / rect.width) * total))));
-        }}
-      >
-        <div><i style={{ width: (pos / total) * 100 + "%" }} /></div>
-      </div>
 
       {lp.error && (
-        <div className="tts-error-banner reel-error" role="alert">
+        <div className="notice" role="alert">
           <span>{lp.error}</span>
-          <span className="btn-row" style={{ marginTop: 0 }}>
-            <button className="btn small" onClick={lp.retry}><IconReplay size={14} />Retry</button>
-            <button className="btn small secondary" onClick={lp.skipSection}>Skip section</button>
+          <span className="btn-row">
+            <button className="btn" onClick={lp.retry}><IconReplay />Retry</button>
+            <button className="btn ghost" onClick={lp.skipSection}>Skip section</button>
           </span>
         </div>
       )}
@@ -185,53 +191,52 @@ export default function ReelFeed({ queue, lp, backHref, practiceHref, isBookmark
           </section>
         ))}
         <section className="reel-slide reel-end" aria-label="End of set">
-          <span><IconCheck size={40} /></span>
-          <h2>That&apos;s all {total} questions</h2>
-          <div className="btn-row center">
-            <button className="btn" onClick={() => scrollToIndex(0, false)}><IconReplay size={15} />Start again</button>
+          <h1>That&apos;s all {total} questions</h1>
+          <div className="btn-row">
+            <button className="btn" onClick={() => scrollToIndex(0, false)}><IconReplay />Start again</button>
             <Link href={practiceHref} className="btn secondary">Practice these</Link>
             <Link href={backHref} className="btn ghost">Back to subject</Link>
           </div>
         </section>
       </div>
 
-      <div className="reel-player" role="region" aria-label="Player">
-        <button className={`play-fab ${lp.isPlaying ? "playing" : ""}`} onClick={lp.toggle} disabled={ended} aria-label={lp.isPlaying ? "Pause" : lp.status === "done" ? "Listen again" : "Play"}>
-          {lp.isPlaying ? <IconPause size={24} /> : lp.status === "done" && !ended ? <IconReplay size={22} /> : <IconPlay size={24} />}
-        </button>
-        <div className="reel-now">
-          <span aria-live="polite">{statusText}</span>
-          <div className="reel-steps" aria-hidden="true">
-            {steps.map((p, i) => <i key={p} className={ended || i < stepNow ? "past" : i === stepNow ? (lp.isPlaying ? "here" : "past") : ""} />)}
-          </div>
-        </div>
-        <button className="reel-speed" aria-pressed={fast} onClick={() => lp.setRate(nextSpeed)} aria-label={`Speed ${lp.rate}×, tap for ${nextSpeed}×`}>{lp.rate}×</button>
-      </div>
-
-      {!ended && (writing ? (
-        <div className="reel-rail" role="toolbar" aria-label="Pen tools" aria-orientation="vertical">
-          {PENS.map(([key, label]) => (
-            <button key={key} className={tool === key ? "picked" : ""} aria-pressed={tool === key} onClick={() => setTool(key)} aria-label={label} title={label}><i className={`pen-dot ${key}`} /></button>
-          ))}
-          <button className={tool === "eraser" ? "picked" : ""} aria-pressed={tool === "eraser"} onClick={() => setTool("eraser")} aria-label="Eraser" title="Eraser"><IconEraser size={22} /></button>
-          <hr />
-          {inkButtons}
-          <hr />
-          <button className="finish" onClick={toggleWriting}><IconCheck size={22} /><span>Done</span></button>
-        </div>
-      ) : (
-        <div className="reel-rail" role="toolbar" aria-label="Question actions" aria-orientation="vertical">
-          {(hasInk || canUndo) && <>{inkButtons}<hr /></>}
-          <button className={saved ? "saved" : ""} aria-pressed={saved} onClick={() => onToggleBookmark(item)} aria-label="Bookmark question"><IconStar size={22} /><span>{saved ? "Saved" : "Save"}</span></button>
-          <button className={lp.speakOptions ? "" : "off"} aria-pressed={lp.speakOptions} onClick={lp.toggleOptions} aria-label="Read the options aloud" title="Read the options aloud">
-            {lp.speakOptions ? <IconVolume size={22} /> : <IconVolumeOff size={22} />}<span>Options</span>
+      <footer className="dock">
+        <div>
+          <button className={`play ${lp.isPlaying ? "on" : ""}`} onClick={lp.toggle} disabled={ended} aria-label={lp.isPlaying ? "Pause" : lp.status === "done" ? "Listen again" : "Play"}>
+            {lp.isPlaying ? <IconPause size={26} /> : lp.status === "done" && !ended ? <IconReplay size={24} /> : <IconPlay size={26} />}
           </button>
-          <button onClick={toggleWriting} aria-label="Write on the page"><IconEdit size={22} /><span>Write</span></button>
-          <hr className="arrows" />
-          <button className="arrows" onClick={() => scrollToIndex(active - 1)} disabled={active === 0} aria-label="Previous question"><IconArrowUp size={22} /></button>
-          <button className="arrows" onClick={() => scrollToIndex(active + 1)} aria-label="Next question"><IconArrowDown size={22} /></button>
+          <div className="now">
+            <span aria-live="polite">{statusText}</span>
+            <div aria-hidden="true">
+              {steps.map((p, i) => <i key={p} className={ended || i < stepNow ? "past" : i === stepNow ? (lp.isPlaying ? "here" : "past") : ""} />)}
+            </div>
+          </div>
+          <button className="speed" aria-pressed={fast} onClick={() => lp.setRate(nextSpeed)} aria-label={`Speed ${lp.rate}×, tap for ${nextSpeed}×`}>{lp.rate}×</button>
+
+          {!ended && (writing ? (
+            <div className="dock-tools" role="toolbar" aria-label="Pen tools">
+              {PENS.map(([key, label]) => (
+                <button key={key} className={tool === key ? "picked" : ""} aria-pressed={tool === key} onClick={() => setTool(key)} aria-label={label} title={label}><i className={`pen-dot ${key}`} /></button>
+              ))}
+              <button className={tool === "eraser" ? "picked" : ""} aria-pressed={tool === "eraser"} onClick={() => setTool("eraser")} aria-label="Eraser" title="Eraser"><IconEraser size={22} /></button>
+              <hr />
+              {inkButtons}
+              <button className="finish" onClick={toggleWriting}><IconCheck size={22} /><span>Done</span></button>
+            </div>
+          ) : (
+            <div className="dock-tools" role="toolbar" aria-label="Question actions">
+              {(hasInk || canUndo) && <>{inkButtons}<hr /></>}
+              <button className={saved ? "saved-on" : ""} aria-pressed={saved} onClick={() => onToggleBookmark(item)} aria-label="Bookmark question"><IconStar size={22} /><span>{saved ? "Saved" : "Save"}</span></button>
+              <button className={lp.speakOptions ? "" : "is-off"} aria-pressed={lp.speakOptions} onClick={lp.toggleOptions} aria-label="Read the options aloud" title="Read the options aloud">
+                {lp.speakOptions ? <IconVolume size={22} /> : <IconVolumeOff size={22} />}<span>Options</span>
+              </button>
+              <button onClick={toggleWriting} aria-label="Write on the page"><IconEdit size={22} /><span>Write</span></button>
+              <button onClick={() => scrollToIndex(active - 1)} disabled={active === 0} aria-label="Previous question"><IconArrowUp size={22} /></button>
+              <button className="next" onClick={() => scrollToIndex(active + 1)} aria-label="Next question"><IconArrowDown size={22} /></button>
+            </div>
+          ))}
         </div>
-      ))}
+      </footer>
       {children}
     </div>,
     document.body
@@ -240,29 +245,29 @@ export default function ReelFeed({ queue, lp, backHref, practiceHref, isBookmark
 
 function Slide({ item, current, phase, reveal, onReveal, children }) {
   const q = item.q;
-  const short = q.options.every((o) => String(o).length <= SHORT_OPTION);
   return (
     <div className={`reel-page ${current ? "current" : ""}`}>
       <div className="reel-content" data-phase={phase}>
-        <p className={`reel-q ${q.text.length > LONG_QUESTION ? "long" : ""}`}>{q.text}</p>
-        <div className={`reel-options ${short ? "short" : ""}`}>
+        <p className="quiz-meta">{item.subName}</p>
+        <p className={`question ${q.text.length > LONG_QUESTION ? "long" : ""}`}>{q.text}</p>
+        <div className="reel-options">
           {q.options.map((opt, i) => {
             const right = reveal && i === q.correct;
             return (
               <div key={i} className={`reel-option ${right ? "right" : reveal ? "other" : ""}`}>
-                <b>{right ? <IconCheck size={20} /> : letter(i)}</b>
+                <b>{right ? <IconCheck size={24} /> : letter(i)}</b>
                 <span>{opt}</span>
               </div>
             );
           })}
         </div>
         {reveal ? (
-          <div className="reel-why">
-            <h3>Answer: {letter(q.correct)}</h3>
+          <div className="why">
+            <h2>Answer: {letter(q.correct)}</h2>
             <p>{q.expl}</p>
           </div>
         ) : (
-          <button className="reel-reveal" onClick={onReveal}>Show answer</button>
+          <button className="btn secondary" onClick={onReveal}>Show answer</button>
         )}
       </div>
       {children}

@@ -5,6 +5,7 @@ import Link from "next/link";
 import Confetti from "@/components/Confetti";
 import Toast from "@/components/Toast";
 import Counter from "@/components/Counter";
+import Bar from "@/components/Bar";
 import ReelFeed from "@/components/ReelFeed";
 import { useAuth } from "@/context/AuthContext";
 import {
@@ -12,19 +13,20 @@ import {
 } from "@/lib/checkpoint";
 import { useListenPlayer } from "@/hooks/useListenPlayer";
 import {
-  IconArrowLeft, IconArrowRight, IconStar, IconPlay, IconReplay,
-  IconClock, IconCheck, IconX, IconTarget, IconRepeat, IconTrophy,
+  IconArrowLeft, IconArrowRight, IconStar, IconPlay, IconReplay, IconClock, IconCheck, IconX, IconTrophy,
 } from "@/components/Icons";
 
 export default function QuizPage() {
   // useSearchParams requires a Suspense boundary during prerendering.
   return (
-    <Suspense fallback={<div className="loading-row"><span className="spinner"></span> Loading quiz…</div>}>
+    <Suspense fallback={<Loading />}>
       <QuizInner />
     </Suspense>
   );
 }
 
+const LONG_QUESTION = 130; // characters; beyond this the type steps down
+const letter = (i) => String.fromCharCode(65 + i);
 const itemKey = (item) => item.subIdx + "-" + item.q.num;
 
 function formatListenTime(seconds) {
@@ -166,7 +168,7 @@ function QuizInner() {
     setLoadError(null);
     setEmpty(false);
     fetch(`/api/questions?id=${id}`)
-      .then((r) => { if (!r.ok) throw new Error("Could not load questions"); return r.json(); })
+      .then((r) => { if (!r.ok) throw new Error("Could not load questions."); return r.json(); })
       .then((d) => {
         if (!d.category) throw new Error("Questions not found for this subject.");
         setCat(d.category);
@@ -219,11 +221,11 @@ function QuizInner() {
   }
 
   function rewardForPerformance(pct) {
-    if (pct >= 90) return { label: "Legendary", emoji: "🏆", xp: "+25 XP", tone: "gold" };
-    if (pct >= 80) return { label: "Excellent", emoji: "🥇", xp: "+18 XP", tone: "gold" };
-    if (pct >= 70) return { label: "Strong", emoji: "⭐", xp: "+12 XP", tone: "silver" };
-    if (pct >= 55) return { label: "Solid", emoji: "✨", xp: "+8 XP", tone: "bronze" };
-    return { label: "Review Run", emoji: "🔁", xp: "+4 XP", tone: "neutral" };
+    if (pct >= 90) return { label: "Legendary", emoji: "🏆", xp: "+25 XP" };
+    if (pct >= 80) return { label: "Excellent", emoji: "🥇", xp: "+18 XP" };
+    if (pct >= 70) return { label: "Strong", emoji: "⭐", xp: "+12 XP" };
+    if (pct >= 55) return { label: "Solid", emoji: "✨", xp: "+8 XP" };
+    return { label: "Review Run", emoji: "🔁", xp: "+4 XP" };
   }
 
   function initQuiz(queue, category) {
@@ -572,55 +574,70 @@ function QuizInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, quiz]);
 
+  // A new question starts at the top of the page. After an answer, bring the
+  // explanation and the Next button under it into view.
+  const whyRef = useRef(null);
+  const screen = !quiz ? "none" : quiz.finished ? "done" : quiz.waitingForNextCheckpoint ? "checkpoint" : quiz.mode === "test" ? quiz.pos : quiz.attempts - (quiz.answered ? 1 : 0);
+  useEffect(() => { window.scrollTo(0, 0); }, [screen]);
+  useEffect(() => {
+    if (!quiz?.answered) return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    whyRef.current?.scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
+  }, [quiz?.answered, screen]);
+
+  // The colours behind the glass move a little with every question and turn
+  // green for a right answer (see "ambience" in globals.css).
+  const right = !!quiz?.answered && !quiz.finished && !quiz.waitingForNextCheckpoint && quiz.selected === current?.q.correct;
+  useEffect(() => {
+    if (mode === "listen") return; // ReelFeed moves them itself
+    document.body.dataset.turn = (Number(screen) || 0) % 4;
+    document.body.dataset.glow = right ? "ok" : "";
+  }, [mode, screen, right]);
+  useEffect(() => () => { delete document.body.dataset.turn; delete document.body.dataset.glow; }, []);
+
   // ================= Render helpers =================
-  const backLink = <Link href={`/subject/${id}`} className="back-link"><IconArrowLeft size={16} />Back</Link>;
-  const letter = (i) => String.fromCharCode(65 + i);
+  const backHref = `/subject/${id}`;
 
   // ================= Render: loading / error / empty =================
   if (loadError) {
     return (
-      <div className="quiz-wrap">
-        <div className="error-card">
-          <span className="dwg-tag">Loading failed</span>
+      <Screen backHref={backHref}>
+        <div className="message">
           <h2>Couldn&apos;t load this session</h2>
           <p>{loadError} Check your connection and try again.</p>
-          <div className="btn-row center">
+          <div className="btn-row">
             <button className="btn" onClick={loadCategory}>Try again</button>
-            <Link href={`/subject/${id}`} className="btn secondary">Back to subject</Link>
+            <Link href={backHref} className="btn secondary">Back to subject</Link>
           </div>
         </div>
-      </div>
+      </Screen>
     );
   }
   if (empty) {
     return (
-      <div className="quiz-wrap">
-        <div className="top-bar">{backLink}</div>
-        <div className="dwg-card result-card">
-          <span className="stat-icon" style={{ margin: "0 auto 14px", width: 56, height: 56 }}>{type === "bookmarked" ? <IconStar /> : <IconRepeat />}</span>
-          <h2 className="result-title">Nothing here yet</h2>
-          <p className="verdict">{type === "bookmarked"
+      <Screen backHref={backHref}>
+        <div className="message">
+          <h2>Nothing here yet</h2>
+          <p>{type === "bookmarked"
             ? "Tap the star on any question to bookmark it — your saved questions will collect here."
             : type === "missed"
               ? "Questions you answer wrong in Test mode show up here for smart review."
               : "This set has no questions yet. New questions will appear here as soon as they're added."}</p>
-          <div className="btn-row center">
-            <Link href={`/subject/${id}`} className="btn">Back to subject</Link>
-          </div>
+          <div className="btn-row"><Link href={backHref} className="btn">Back to subject</Link></div>
         </div>
-      </div>
+      </Screen>
     );
   }
 
   // ================= Render: Listen mode =================
   if (mode === "listen") {
-    if (!cat || !listenQueue) return <div className="loading-row"><span className="spinner"></span> Loading Listen &amp; Learn…</div>;
+    if (!cat || !listenQueue) return <Loading />;
     return (
       <ReelFeed
         key={listenBuiltRef.current}
         queue={listenQueue}
         lp={lp}
-        backHref={`/subject/${id}`}
+        backHref={backHref}
         practiceHref={`/quiz/${id}?mode=practice&type=${type}${idx ? `&idx=${idx}` : ""}`}
         isBookmarked={isBookmarked}
         onToggleBookmark={toggleBookmark}
@@ -631,7 +648,7 @@ function QuizInner() {
   }
 
   // ================= Render: quiz (test / practice) =================
-  if (!cat) return <div className="loading-row"><span className="spinner"></span> Loading quiz…</div>;
+  if (!cat) return <Loading />;
 
   // Resume prompt — shown before a saved practice session is re-entered
   if (mode === "practice" && resumeOffer && !quiz) {
@@ -639,35 +656,25 @@ function QuizInner() {
     const done = cp.completedCount || 0;
     const totalU = cp.totalUnique || 0;
     const pct = totalU > 0 ? Math.round((done / totalU) * 100) : 0;
-    const posLabel = Math.min(totalU, done + 1);
     return (
-      <div className="quiz-wrap">
-        <div className="top-bar">{backLink}</div>
-        <div className="resume-card">
-          <span className="dwg-tag">Checkpoint found</span>
-          <h2 className="resume-title">Continue your practice session?</h2>
-          <p className="resume-sub">You have an unfinished session in <b>{cat.title}</b>.</p>
-          <div className="resume-progress">
-            <span>{done}/{totalU}</span>
-            <div className="bar"><div className="fill" style={{ width: pct + "%" }}></div></div>
-            <span>{pct}%</span>
-          </div>
-          <div className="resume-meta">
-            <span>You were on <b>question {posLabel} of {totalU}</b></span>
-            <span>Mastered so far: <b>{cp.mastered || 0}</b></span>
-            <span>Last activity: <b>{timeAgo(cp.updatedAt)}</b></span>
-          </div>
-          <div className="resume-actions">
-            <button className="btn" onClick={() => restoreFromCheckpoint(cp, cat)}><IconPlay size={14} />Continue session</button>
-            <button className="btn secondary" onClick={() => { removeCheckpoint(user, id); startFresh(cat); }}>Start again</button>
-            <Link href={`/subject/${id}`} className="btn ghost">Not now</Link>
-          </div>
+      <Screen
+        backHref={backHref} backLabel="Not now"
+        foot={<>
+          <button className="btn xl secondary" onClick={() => { removeCheckpoint(user, id); startFresh(cat); }}>Start again</button>
+          <button className="btn xl" onClick={() => restoreFromCheckpoint(cp, cat)}><IconPlay />Continue</button>
+        </>}
+      >
+        <div className="result">
+          <p>Continue your practice session?</p>
+          <h1 style={{ fontSize: 38, lineHeight: 1.15 }}>{cat.title}</h1>
+          <p>Question {Math.min(totalU, done + 1)} of {totalU} · mastered {cp.mastered || 0} · {timeAgo(cp.updatedAt)}</p>
         </div>
-      </div>
+        <Bar pct={pct} size="thick" />
+      </Screen>
     );
   }
 
-  if (!quiz) return <div className="loading-row"><span className="spinner"></span> Loading quiz…</div>;
+  if (!quiz) return <Loading />;
 
   if (quiz.finished) {
     if (quiz.mode === "test") {
@@ -675,42 +682,27 @@ function QuizInner() {
       const badgeLabel = quiz.pct >= 90 ? "Outstanding" : quiz.pct >= 80 ? "Great work" : "Well done";
       const secs = Math.max(1, Math.round(((quiz.finishedAt || Date.now()) - quiz.startTime) / 1000));
       return (
-        <div className="quiz-wrap">
-          <div className="top-bar">{backLink}</div>
-          <div className={`dwg-card result-card ${isCelebrated ? "result-celebrated" : ""}`}>
-            {isCelebrated && <Confetti />}
-            {isCelebrated ? <span className="result-badge"><IconTrophy size={14} />{badgeLabel}</span> : <span className="dwg-tag">Test result</span>}
-            <ScoreRing pct={quiz.pct} label={`${quiz.score} of ${quiz.total}`} />
-            <h2 className="result-title">{isCelebrated ? "You cleared the threshold!" : quiz.pct >= 50 ? "Almost there" : "Keep going"}</h2>
-            <p className="verdict">{isCelebrated
+        <Screen backHref={backHref} backLabel="Back to subject">
+          {isCelebrated && <Confetti />}
+          <Score
+            pct={quiz.pct} label={`${quiz.score} of ${quiz.total} correct`} cheer={isCelebrated ? badgeLabel : null} tag="Test result"
+            title={isCelebrated ? "You cleared the threshold!" : quiz.pct >= 50 ? "Almost there" : "Keep going"}
+            text={isCelebrated
               ? "Strong performance — keep the streak alive with another set."
-              : "Review your misses below, then try again. The next celebration is closer than you think."}</p>
-            <div className="stat-grid">
-              <div className="stat-box"><div className="num" style={{ color: "var(--correct)" }}><Counter value={quiz.score} /></div><div className="lab">Correct</div></div>
-              <div className="stat-box"><div className="num" style={{ color: "var(--wrong)" }}><Counter value={quiz.total - quiz.score} /></div><div className="lab">Wrong</div></div>
-              <div className="stat-box"><div className="num">{formatListenTime(secs)}</div><div className="lab">Time taken</div></div>
-              <div className="stat-box"><div className="num">{Math.round(secs / quiz.total)}s</div><div className="lab">Avg / question</div></div>
-            </div>
-            <div className="btn-row center">
-              <button className="btn" onClick={restart}><IconReplay size={15} />Retry this set</button>
-              {quiz.missed.length > 0 && <Link href={`/quiz/${id}?mode=practice&type=missed`} className="btn secondary"><IconRepeat size={15} />Practice misses</Link>}
-              <Link href={`/subject/${id}`} className="btn ghost">Back to subject</Link>
-            </div>
-            {quiz.missed.length > 0 && (
-              <div className="review-list">
-                <div className="section-head" style={{ marginTop: 0 }}><div><h2>Review your misses</h2></div><span className="aside">{quiz.missed.length} questions</span></div>
-                {quiz.missed.map((m, i) => (
-                  <div key={i} className="review-item">
-                    <div className="rq">{m.item.q.text}</div>
-                    <div className="ra wrong-ans"><IconX size={15} />Your answer: {letter(m.selected)}) {m.item.q.options[m.selected]}</div>
-                    <div className="ra right-ans"><IconCheck size={15} />Correct: {letter(m.item.q.correct)}) {m.item.q.options[m.item.q.correct]}</div>
-                    {m.item.q.expl && <div className="rx">{m.item.q.expl}</div>}
-                  </div>
-                ))}
-              </div>
-            )}
+              : "Review your misses below, then try again. The next celebration is closer than you think."}
+          />
+          <dl className="stats">
+            <div><dt>Correct</dt><dd><Counter value={quiz.score} /></dd></div>
+            <div><dt>Wrong</dt><dd><Counter value={quiz.total - quiz.score} /></dd></div>
+            <div><dt>Time taken</dt><dd>{formatListenTime(secs)}</dd></div>
+            <div><dt>Avg / question</dt><dd>{Math.round(secs / quiz.total)}s</dd></div>
+          </dl>
+          <div className="actions">
+            {quiz.missed.length > 0 && <Link href={`/quiz/${id}?mode=practice&type=missed`} className="btn xl">Practice misses</Link>}
+            <button className={`btn xl ${quiz.missed.length > 0 ? "secondary" : ""}`} onClick={restart}><IconReplay />Retry this set</button>
           </div>
-        </div>
+          <Review title="Review your misses" list={quiz.missed} />
+        </Screen>
       );
     }
 
@@ -718,143 +710,164 @@ function QuizInner() {
     const practicePct = quiz.totalUnique > 0 ? Math.round((quiz.firstTryCorrect / quiz.totalUnique) * 100) : 0;
     const isCelebrated = practicePct >= 70;
     return (
-      <div className="quiz-wrap">
-        <div className="top-bar">{backLink}</div>
-        <div className={`dwg-card result-card ${isCelebrated ? "result-celebrated" : ""}`}>
-          {isCelebrated && <Confetti />}
-          {isCelebrated ? <span className="result-badge"><IconTrophy size={14} />All mastered</span> : <span className="dwg-tag">Practice complete</span>}
-          <ScoreRing pct={practicePct} label="first-try accuracy" />
-          <h2 className="result-title">You mastered all {quiz.totalUnique} questions</h2>
-          <p className="verdict">{isCelebrated ? "Every re-queue you survived made this possible. Beautiful persistence." : "Resilience counts — every retry locked in an answer."}</p>
-          <div className="stat-grid">
-            <div className="stat-box"><div className="num"><Counter value={quiz.totalUnique} /></div><div className="lab">Mastered</div></div>
-            <div className="stat-box"><div className="num"><Counter value={quiz.attempts} /></div><div className="lab">Attempts</div></div>
-            <div className="stat-box"><div className="num"><Counter value={quiz.firstTryCorrect} /></div><div className="lab">First-try correct</div></div>
-          </div>
-          <div className="btn-row center">
-            <button className="btn" onClick={restart}><IconReplay size={15} />Practice again</button>
-            {wrongList.length > 0 && <button className="btn secondary" onClick={retryWrong}>Retry wrong answers ({wrongList.length})</button>}
-            <Link href={`/subject/${id}`} className="btn ghost">Back to subject</Link>
-          </div>
-          {wrongList.length > 0 && (
-            <div className="review-list">
-              <div className="section-head" style={{ marginTop: 0 }}><div><h2>Answered wrong at least once</h2></div><span className="aside">{wrongList.length} questions</span></div>
-              {wrongList.map((m, i) => (
-                <div key={i} className="review-item">
-                  <div className="rq">{m.item.q.text}</div>
-                  <div className="ra wrong-ans"><IconX size={15} />Your answer: {letter(m.selected)}) {m.item.q.options[m.selected]}</div>
-                  <div className="ra right-ans"><IconCheck size={15} />Correct: {letter(m.item.q.correct)}) {m.item.q.options[m.item.q.correct]}</div>
-                  {m.item.q.expl && <div className="rx">{m.item.q.expl}</div>}
-                </div>
-              ))}
-            </div>
-          )}
+      <Screen backHref={backHref} backLabel="Back to subject">
+        {isCelebrated && <Confetti />}
+        <Score
+          pct={practicePct} label="first-try accuracy" cheer={isCelebrated ? "All mastered" : null} tag="Practice complete"
+          title={`You mastered all ${quiz.totalUnique} questions`}
+          text={isCelebrated ? "Every re-queue you survived made this possible. Beautiful persistence." : "Resilience counts — every retry locked in an answer."}
+        />
+        <dl className="stats">
+          <div><dt>Mastered</dt><dd><Counter value={quiz.totalUnique} /></dd></div>
+          <div><dt>Attempts</dt><dd><Counter value={quiz.attempts} /></dd></div>
+          <div><dt>First-try correct</dt><dd><Counter value={quiz.firstTryCorrect} /></dd></div>
+        </dl>
+        <div className="actions">
+          {wrongList.length > 0 && <button className="btn xl" onClick={retryWrong}>Retry wrong answers ({wrongList.length})</button>}
+          <button className={`btn xl ${wrongList.length > 0 ? "secondary" : ""}`} onClick={restart}><IconReplay />Practice again</button>
         </div>
-      </div>
+        <Review title="Answered wrong at least once" list={wrongList} />
+      </Screen>
     );
   }
 
   if (quiz.mode === "practice" && quiz.waitingForNextCheckpoint) {
     const summary = quiz.checkpointSummary || {};
-    const reward = summary.reward || { label: "Reward", emoji: "✨", xp: "+0 XP", tone: "neutral" };
+    const reward = summary.reward || { label: "Reward", emoji: "✨", xp: "+0 XP" };
     const nextLabel = (quiz.practiceGroupIndex ?? 0) + 1 >= (quiz.practiceGroups?.length || 1) ? "Finish chapter" : "Next checkpoint";
     return (
-      <div className="quiz-wrap">
-        <div className="top-bar">{backLink}<span className="pill ok"><IconCheck size={14} />Progress saved</span></div>
-        <div className="dwg-card result-card">
-          <span className="result-badge">{reward.emoji} {reward.label} · {reward.xp}</span>
-          <ScoreRing pct={summary.pct || 0} label={`${summary.correct || 0} of ${summary.total || 0} correct`} />
-          <h2 className="result-title">Checkpoint {summary.groupNumber || 1} of {summary.totalGroups || 1} complete</h2>
-          <p className="verdict">You can close this page and resume anytime — your place is saved.</p>
-          <div className="btn-row center">
-            <button className="btn lg" onClick={startNextPracticeCheckpoint}>{nextLabel}<IconArrowRight size={16} /></button>
-            <Link href={`/subject/${id}`} className="btn ghost">Take a break</Link>
-          </div>
-        </div>
-      </div>
+      <Screen
+        backHref={backHref}
+        foot={<>
+          <Link href={backHref} className="btn xl secondary">Take a break</Link>
+          <button className="btn xl" onClick={startNextPracticeCheckpoint}>{nextLabel}<IconArrowRight size={20} /></button>
+        </>}
+      >
+        <Score
+          pct={summary.pct || 0} label={`${summary.correct || 0} of ${summary.total || 0} correct`} tag={`${reward.emoji} ${reward.label} · ${reward.xp}`}
+          title={`Checkpoint ${summary.groupNumber || 1} of ${summary.totalGroups || 1} complete`}
+          text="Progress saved. You can close this page and resume anytime."
+        />
+      </Screen>
     );
   }
 
   const q = current.q;
-  const progressPct = quiz.mode === "test"
+  const isTest = quiz.mode === "test";
+  const progressPct = isTest
     ? Math.round(((quiz.pos + (quiz.answered ? 1 : 0)) / quiz.total) * 100)
     : Math.round((quiz.mastered / quiz.totalUnique) * 100);
-  const practiceCheckpointText = quiz.mode === "practice" && quiz.practiceGroups ? `Checkpoint ${((quiz.practiceGroupIndex ?? 0) + 1)}/${quiz.practiceGroups.length}` : null;
-  const checkpointMarkers = quiz.mode === "practice" && quiz.practiceGroups ? quiz.practiceGroups.map((_, index) => ({
-    left: (((index + 1) / quiz.practiceGroups.length) * 100),
-    active: index <= (quiz.practiceGroupIndex ?? 0),
-    label: index + 1,
-  })) : [];
+  const groups = isTest ? 0 : quiz.practiceGroups?.length || 0;
+  const groupNow = (quiz.practiceGroupIndex ?? 0) + 1;
   const elapsed = Math.max(0, Math.round((nowTick - quiz.startTime) / 1000));
-  const answeredRight = quiz.answered && quiz.selected === q.correct;
+  const marked = isBookmarked(current);
 
   return (
-    <div className="quiz-wrap">
-      <div className="quiz-head">
-        {backLink}
-        <div className="right">
-          {quiz.mode === "practice" && savingNote === "saved" && <span className="pill ok"><IconCheck size={13} />Saved</span>}
-          {quiz.mode === "practice" && savingNote === "error" && <span className="pill" style={{ color: "var(--wrong)" }}>Save failed</span>}
-          {quiz.mode === "test" && <span className="score-badge tnum" title="Time elapsed"><IconClock size={15} />{formatListenTime(elapsed)}</span>}
-          <span className="score-badge tnum">
-            {quiz.mode === "test"
-              ? <><IconTarget size={15} />{quiz.score}/{quiz.pos + (quiz.answered ? 1 : 0)}</>
-              : <><IconRepeat size={15} />{quiz.attempts} tries</>}
-          </span>
+    <div className="quiz">
+      <header className="quiz-head">
+        <Link href={backHref} className="icon-btn" aria-label="Back to subject"><IconArrowLeft size={22} /></Link>
+        <div className={`quiz-bar ${groups > 24 ? "many" : ""}`}>
+          <Bar pct={progressPct} />
+          {Array.from({ length: groups }, (_, i) => (
+            <i key={i} className={`tick ${i < groupNow ? "on" : ""}`} style={{ left: ((i + 1) / groups) * 100 + "%" }} title={`Checkpoint ${i + 1}`} />
+          ))}
         </div>
-      </div>
-      <div className="quiz-title">
-        <span><b>{current.subName}</b> · {quiz.mode === "test" ? `Question ${quiz.pos + 1} of ${quiz.total}` : practiceCheckpointText ? `${practiceCheckpointText} · Mastered ${quiz.mastered} of ${quiz.totalUnique}` : `Mastered ${quiz.mastered} of ${quiz.totalUnique}`}</span>
-        <span className="pill accent" style={{ padding: "3px 10px", fontSize: 12 }}>{quiz.mode === "test" ? "Test" : "Practice"}</span>
-      </div>
-      <div className="quiz-progress-bar">
-        <div className="quiz-progress-fill" style={{ width: progressPct + "%" }}></div>
-        {checkpointMarkers.map((marker) => (
-          <div key={marker.label} className={`quiz-progress-marker ${marker.active ? "active" : ""}`} style={{ left: `${marker.left}%` }} title={`Checkpoint ${marker.label}`} />
-        ))}
-      </div>
-      <div className="dwg-card question-card" key={(quiz.mode === "test" ? quiz.pos : quiz.attempts) + "-" + q.num}>
-        <div className="q-head-row q-transition">
-          <p className="question-text">{q.text}</p>
-          <button className={`bookmark-btn ${isBookmarked(current) ? "active" : ""}`} onClick={() => toggleBookmark(current)} title="Bookmark" aria-label="Bookmark question"><IconStar /></button>
+        <span>{isTest ? `${quiz.pos + 1} of ${quiz.total}` : `Mastered ${quiz.mastered} of ${quiz.totalUnique}`}</span>
+      </header>
+
+      {/* keyed, so every question slides in as a new page */}
+      <div className="quiz-body" key={screen}>
+        <div className="quiz-top">
+        <p className="quiz-meta">
+          {current.subName} · {isTest
+            ? `Test · score ${quiz.score}/${quiz.pos + (quiz.answered ? 1 : 0)}`
+            : `Practice${groups ? ` · Checkpoint ${groupNow}/${groups}` : ""} · ${quiz.attempts} ${quiz.attempts === 1 ? "try" : "tries"}`}
+        </p>
+        {isTest
+          ? <span className="quiz-status" title="Time elapsed"><IconClock />{formatListenTime(elapsed)}</span>
+          : <span className={`quiz-status ${savingNote === "error" ? "bad" : "ok"}`} role="status">
+              {savingNote === "saved" && <><IconCheck />Saved</>}
+              {savingNote === "error" && "Save failed"}
+            </span>}
+        <button className={`star-btn ${marked ? "on" : ""}`} onClick={() => toggleBookmark(current)} title="Bookmark" aria-label="Bookmark question" aria-pressed={marked}><IconStar size={24} /></button>
         </div>
+        <h1 className={`question ${q.text.length > LONG_QUESTION ? "long" : ""}`}>{q.text}</h1>
         <div className={`options ${quiz.answered ? "answered" : ""}`} role="radiogroup" aria-label="Answer options">
           {q.options.map((opt, i) => {
-            let cls = "option-row";
-            let showOk = false, showNo = false;
-            if (quiz.answered) {
-              if (i === q.correct) { cls += " correct"; showOk = true; }
-              else if (i === quiz.selected) { cls += " wrong"; showNo = true; }
-              else cls += " dim";
-            }
+            const ok = quiz.answered && i === q.correct;
+            const no = quiz.answered && !ok && i === quiz.selected;
             return (
-              <div key={i} className={cls} onClick={() => selectOption(i)} role="radio" aria-checked={quiz.selected === i} tabIndex={quiz.answered ? -1 : 0}
-                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectOption(i); } }}>
-                {showOk && <span className="stamp stamp-ok">✓ Correct</span>}
-                {showNo && <span className="stamp stamp-no">✗ Your answer</span>}
-                <span className="option-letter">{letter(i)}</span>
+              <button key={i} className={`option ${ok ? (right ? "ok hit" : "ok") : no ? "no" : ""}`} onClick={() => selectOption(i)} role="radio" aria-checked={quiz.selected === i} tabIndex={quiz.answered ? -1 : 0}>
+                <b>{ok ? <IconCheck size={22} /> : no ? <IconX size={22} /> : letter(i)}</b>
                 <span>{opt}</span>
-              </div>
+                {ok && <small>Correct</small>}
+                {no && <small>Your answer</small>}
+              </button>
             );
           })}
         </div>
-        {quiz.answered && (
-          <div className={`explain-box ${answeredRight ? "ok" : "no"}`}>
-            <span className="label">{answeredRight ? <IconCheck size={14} /> : <IconX size={14} />}{answeredRight ? "Correct" : `Answer: ${letter(q.correct)}`}</span>
-            {q.expl}
-            {quiz.mode === "practice" && !answeredRight && <div className="practice-note">This question will come back later in this checkpoint.</div>}
-          </div>
-        )}
-        <div className="q-foot">
-          <span className="kbd-hint">
-            <span><kbd>1</kbd>–<kbd>4</kbd> answer</span>
-            <span><kbd>↵</kbd> next</span>
-          </span>
-          <button className="btn lg" onClick={nextQuestion} disabled={!quiz.answered}>Next<IconArrowRight size={16} /></button>
+        <div aria-live="polite">
+          {quiz.answered && (
+            <div className="why" ref={whyRef}>
+              <h2>{right ? "Correct" : `Answer: ${letter(q.correct)}`}</h2>
+              <p>{q.expl}</p>
+              {!isTest && !right && <p>This question will come back later in this checkpoint.</p>}
+            </div>
+          )}
         </div>
+        {quiz.answered && <button className="btn xl go" onClick={nextQuestion}>Next<IconArrowRight size={22} /></button>}
+        <p className="kbd-hint">{quiz.answered ? <><kbd>↵</kbd> next</> : <><kbd>1</kbd>–<kbd>4</kbd> answer</>}</p>
       </div>
+
       <Toast message={toastMsg} show={toastShow} />
     </div>
+  );
+}
+
+const Loading = () => <div className="loading" role="status"><span className="spinner" />Loading…</div>;
+
+// Frame for every quiz screen that is not a question: a way back on top and,
+// when there is a next step, its button right under the content, like Next.
+function Screen({ backHref, backLabel = "Back", foot, children }) {
+  return (
+    <div className="quiz">
+      <header className="quiz-head"><Link href={backHref} className="back-link"><IconArrowLeft size={22} />{backLabel}</Link></header>
+      <div className="quiz-body">
+        {children}
+        {foot && <div className="actions">{foot}</div>}
+      </div>
+    </div>
+  );
+}
+
+function Score({ pct, label, cheer, tag, title, text }) {
+  const [shown, setShown] = useState(0);
+  useEffect(() => { const t = setTimeout(() => setShown(pct), 60); return () => clearTimeout(t); }, [pct]);
+  return (
+    <div className="result">
+      {cheer ? <p className="cheer"><IconTrophy />{cheer}</p> : <p>{tag}</p>}
+      <h1><Counter value={pct} suffix="%" /><small>{label}</small></h1>
+      <Bar pct={shown} size="thick" />
+      <h2>{title}</h2>
+      <p>{text}</p>
+    </div>
+  );
+}
+
+function Review({ title, list }) {
+  if (!list.length) return null;
+  return (
+    <section>
+      <div className="head" style={{ marginBottom: 14 }}><h2>{title}</h2><span>{list.length} questions</span></div>
+      {list.map(({ item: { q }, selected }, i) => (
+        <div key={i} className="review">
+          <h3>{q.text}</h3>
+          <p className="mine"><IconX />Your answer: {letter(selected)}) {q.options[selected]}</p>
+          <p className="right"><IconCheck />Correct: {letter(q.correct)}) {q.options[q.correct]}</p>
+          {q.expl && <p className="expl">{q.expl}</p>}
+        </div>
+      ))}
+    </section>
   );
 }
 
@@ -868,21 +881,4 @@ function timeAgo(ts) {
   if (h < 24) return `${h} hr ago`;
   const d = Math.floor(h / 24);
   return `${d} day${d > 1 ? "s" : ""} ago`;
-}
-
-function ScoreRing({ pct, label }) {
-  const R = 74, C = 2 * Math.PI * R;
-  const [shown, setShown] = useState(0);
-  useEffect(() => { const t = setTimeout(() => setShown(pct), 60); return () => clearTimeout(t); }, [pct]);
-  const color = pct >= 70 ? "var(--correct)" : pct >= 50 ? "var(--star)" : "var(--wrong)";
-  return (
-    <div className="score-ring">
-      <svg width="170" height="170" viewBox="0 0 170 170">
-        <circle className="track" cx="85" cy="85" r={R} fill="none" strokeWidth="14" />
-        <circle className="bar" cx="85" cy="85" r={R} fill="none" strokeWidth="14" strokeLinecap="round" stroke={color}
-          strokeDasharray={C} strokeDashoffset={C * (1 - Math.min(100, Math.max(0, shown)) / 100)} />
-      </svg>
-      <div className="val"><b><Counter value={pct} suffix="%" /></b><span>{label}</span></div>
-    </div>
-  );
 }

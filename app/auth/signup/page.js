@@ -31,27 +31,28 @@ export default function SignupPage(){
   };
   return (
     <AuthShell title="Start practicing smarter today.">
-      <span className="dwg-tag">Sign up</span>
-      <h2>Create your account</h2>
-      <p className="sub">Free forever. Your progress syncs across devices.</p>
-      {err && <div className="auth-error" role="alert">{err}</div>}
+      <h1>Create your account</h1>
+      <p className="muted">Free forever. Your progress syncs across devices.</p>
       <form onSubmit={submit}>
-        <div className="input-wrap">
-          <label className="mf-label" htmlFor="name">Name</label>
-          <input id="name" className="auth-input" placeholder="Your name" autoComplete="name" value={name} onChange={e=>setName(e.target.value)} required />
+        {err && <div className="notice" style={{margin:0}} role="alert">{err}</div>}
+        <div>
+          <label className="label" htmlFor="name">Name</label>
+          <input id="name" className="field" placeholder="Your name" autoComplete="name" value={name} onChange={e=>setName(e.target.value)} required />
         </div>
-        <div className="input-wrap">
-          <label className="mf-label" htmlFor="email">Email</label>
-          <input id="email" className="auth-input" placeholder="you@example.com" type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} required />
+        <div>
+          <label className="label" htmlFor="email">Email</label>
+          <input id="email" className="field" placeholder="you@example.com" type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} required />
         </div>
-        <div className="input-wrap">
-          <label className="mf-label" htmlFor="password">Password</label>
-          <input id="password" className="auth-input" placeholder="At least 6 characters" type={showPw?"text":"password"} autoComplete="new-password" minLength={6} value={password} onChange={e=>setPassword(e.target.value)} required style={{paddingRight:70}} />
-          <button type="button" className="pw-toggle" onClick={()=>setShowPw(s=>!s)}>{showPw?"Hide":"Show"}</button>
+        <div>
+          <label className="label" htmlFor="password">Password</label>
+          <div className="pw">
+          <input id="password" className="field" placeholder="At least 6 characters" type={showPw?"text":"password"} autoComplete="new-password" minLength={6} value={password} onChange={e=>setPassword(e.target.value)} required />
+          <button type="button" onClick={()=>setShowPw(s=>!s)}>{showPw?"Hide":"Show"}</button>
+          </div>
         </div>
-        <button className="btn lg grad block" disabled={loading} type="submit" style={{marginTop:6}}>{loading?<span className="spinner"></span>:"Create account"}</button>
+        <button className="btn xl block" disabled={loading} type="submit">{loading?<span className="spinner"></span>:"Create account"}</button>
       </form>
-      <p className="auth-switch">Already have an account? <Link href="/auth/login" className="text-link">Log in</Link></p>
+      <p className="muted">Already have an account? <Link href="/auth/login" className="text-link">Log in</Link></p>
     </AuthShell>
   );
 }

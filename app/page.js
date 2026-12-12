@@ -3,11 +3,9 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
 import Counter from "@/components/Counter";
-import { monogram, toneOf } from "@/lib/badge";
+import Bar from "@/components/Bar";
 import { listCheckpoints } from "@/lib/checkpoint";
-import {
-  IconSearch, IconTarget, IconFlame, IconLayers, IconTrophy, IconPlay, IconArrowRight, IconBolt, IconBook,
-} from "@/components/Icons";
+import { IconSearch, IconPlay, IconArrowRight, IconBolt, IconCheck } from "@/components/Icons";
 
 export default function HomePage(){
   const [cats,setCats]=useState([]);
@@ -22,7 +20,7 @@ export default function HomePage(){
   const [goal,setGoal]=useState(30);
   const { user } = useAuth();
   const searchRef = useRef(null);
-  const gridRef = useRef(null);
+  const listRef = useRef(null);
 
   useEffect(()=>{
     const onKey=(e)=>{
@@ -48,7 +46,7 @@ export default function HomePage(){
     // never needs full question text, and this keeps the initial load fast
     // however large the question bank grows.
     fetch("/api/questions?meta=1")
-      .then(r=>{ if(!r.ok) throw new Error("Could not load subjects"); return r.json(); })
+      .then(r=>{ if(!r.ok) throw new Error("Could not load subjects."); return r.json(); })
       .then(d=>{
         setCats(d.categories||[]);
         setGroups(d.groups||[]);
@@ -75,7 +73,6 @@ export default function HomePage(){
   const counts={all:groupCats.length,new:0,progress:0,done:0};
   groupCats.forEach(cat=>counts[categoryStatus(cat,progress)]++);
 
-  const activeMeta=groups.find(g=>g.id===activeApp) || groups[0];
   const totalQGroup=groupCats.reduce((a,c)=>a+catTotal(c),0);
   const acc = overallAccuracy(progress);
   const weak = weakest(progress,groupCats);
@@ -85,7 +82,7 @@ export default function HomePage(){
   const todayTotal = isToday ? Object.values(progress?.dailyTestCorrect?.counts||{}).reduce((a,b)=>a+(Number(b)||0),0) : 0;
   const goalPct = Math.min(1, todayTotal/goal);
 
-  // unfinished practice sessions → "Continue practicing" dashboard
+  // unfinished practice sessions → Continue at the top, the rest as rows
   const checkpoints = loading ? [] : listCheckpoints(user, progress)
     .map(({catId,checkpoint})=>({ catId, checkpoint, cat: cats.find(c=>c.id===catId) }))
     .filter((c)=>c.cat)
@@ -96,11 +93,10 @@ export default function HomePage(){
 
   if(loadError){
     return (
-      <div className="error-card">
-        <span className="dwg-tag">Loading failed</span>
+      <div className="message">
         <h2>Couldn&apos;t load Quiz Hub</h2>
         <p>{loadError} Check your connection and try again.</p>
-        <div className="btn-row center">
+        <div className="btn-row">
           <button className="btn" onClick={loadMeta}>Try again</button>
         </div>
       </div>
@@ -109,187 +105,144 @@ export default function HomePage(){
 
   if(loading){
     return (
-      <>
-        <div className="skeleton skeleton-hero"></div>
-        <div className="skeleton-grid" style={{marginBottom:20}}>
-          {Array.from({length:3}).map((_,i)=><div key={i} className="skeleton skeleton-card" style={{height:84}}></div>)}
-        </div>
-        <div className="skeleton-grid">
-          {Array.from({length:6}).map((_,i)=><div key={i} className="skeleton skeleton-card" style={{animationDelay:(i*0.04)+"s"}}></div>)}
-        </div>
-      </>
+      <div role="status" aria-label="Loading" style={{paddingTop:8}}>
+        <div className="skeleton" style={{height:200,marginBottom:32}}></div>
+        {Array.from({length:8}).map((_,i)=><div key={i} className="skeleton" style={{height:56}}></div>)}
+      </div>
     );
   }
 
   const firstName = (user?.name||"").trim().split(/\s+/)[0];
-  const R=42, C=2*Math.PI*R;
+  const hello = `${greeting()}${firstName ? `, ${firstName}` : ""}.`;
+  const signUp = !user && <Link href="/auth/signup" className="btn xl secondary">Create free account</Link>;
 
   return (
     <>
-      <section className="hero">
-        <div className="hero-grid">
-          <div>
-            <span className="dwg-tag">{greeting()}{firstName ? `, ${firstName}` : ""}</span>
+      <div className="home-top">
+        {latest ? (
+          <section className="continue">
+            <p>{hello} Pick up where you left off.</p>
+            <h1><Link href={`/subject/${latest.catId}`}>{latest.cat.title}</Link></h1>
+            <div className="head">
+              <p>{cpLine(latest.checkpoint)} · mastered {latest.checkpoint.mastered||0} · {timeAgo(latest.checkpoint.updatedAt)}</p>
+              <Link href={`/subject/${latest.catId}`} className="text-link small-text">View subject</Link>
+            </div>
+            <Bar pct={cpPct(latest.checkpoint)}/>
+            <div className="btn-row">
+              <Link href={resumeHref(latest.catId,latest.checkpoint)} className="btn xl"><IconPlay/>Continue</Link>
+              {signUp}
+            </div>
+          </section>
+        ) : (
+          <section className="continue">
+            <p>{hello}</p>
             <h1>{user ? "Ready for today's practice?" : "Master civil engineering, one question at a time."}</h1>
             <p>{user
-              ? "Pick up where you left off, sharpen weak chapters, or take a quick random test. Progress syncs across all your devices."
+              ? "Pick a subject, sharpen weak chapters, or take a quick random test. Your progress syncs across devices."
               : "Test yourself, practice until it sticks, or listen hands-free. Create a free account to sync progress across devices."}</p>
-            <div className="hero-actions">
-              {latest ? (
-                <Link href={resumeHref(latest.catId,latest.checkpoint)} className="btn lg"><IconPlay size={16}/>Continue {latest.cat.title.length>22 ? "practice" : latest.cat.title}</Link>
-              ) : (
-                <button className="btn lg" onClick={()=>gridRef.current?.scrollIntoView({behavior:"smooth",block:"start"})}><IconBook size={17}/>Browse subjects</button>
-              )}
-              {!user && <Link href="/auth/signup" className="btn lg glass">Create free account</Link>}
+            <div className="btn-row">
+              <button className="btn xl" onClick={()=>listRef.current?.scrollIntoView({behavior:"smooth",block:"start"})}>Browse subjects</button>
+              {signUp}
             </div>
-          </div>
-          <div className="goal-card">
-            <div className="goal-ring">
-              <svg width="96" height="96" viewBox="0 0 96 96">
-                <circle className="track" cx="48" cy="48" r={R} fill="none" strokeWidth="9" />
-                <circle className="bar" cx="48" cy="48" r={R} fill="none" strokeWidth="9" strokeLinecap="round"
-                  strokeDasharray={C} strokeDashoffset={C*(1-goalPct)} />
-              </svg>
-              <div className="val"><b>{user ? <Counter value={todayTotal}/> : "—"}</b><span>of {goal}</span></div>
-            </div>
-            <div className="goal-meta">
-              <span className="t">Daily goal</span>
-              <span className="h">{!user ? "Log in to track" : goalPct>=1 ? "Goal reached! 🎉" : `${goal-todayTotal} to go`}</span>
-              <span className="s">Correct answers in Test mode today</span>
-            </div>
-          </div>
-        </div>
-      </section>
+          </section>
+        )}
 
-      <div className="stat-strip">
-        <div className="stat-chip"><span className="stat-icon"><IconLayers/></span><div className="stat-body"><div className="num"><Counter value={totalQGroup} /></div><div className="lab">Questions in bank</div></div></div>
-        <div className="stat-chip"><span className="stat-icon green"><IconTarget/></span><div className="stat-body"><div className="num">{acc===null?"—":<Counter value={acc} suffix="%" />}</div><div className="lab">Overall accuracy</div></div></div>
-        <div className="stat-chip"><span className="stat-icon amber"><IconFlame/></span><div className="stat-body"><div className="num"><Counter value={progress?.stats?.bestStreak||0} /></div><div className="lab">Best streak</div></div></div>
-        <div className="stat-chip"><span className="stat-icon teal"><IconTrophy/></span><div className="stat-body"><div className="num"><Counter value={progress?.stats?.sessionsCompleted||0} /></div><div className="lab">Sessions done</div></div></div>
+        <section className="today">
+          <div className="head">
+            <h2>Today</h2>
+            <span>{!user ? "Log in to track your daily goal" : goalPct>=1 ? <><b>{todayTotal}</b> of {goal} · Goal reached! 🎉</> : <><b>{todayTotal}</b> of {goal} · {goal-todayTotal} to go</>}</span>
+          </div>
+          <Bar pct={goalPct*100} size="thick"/>
+          <p className="muted small-text">Correct answers in Test mode{user ? "" : ` · goal ${goal} a day`}</p>
+          <dl className="stats">
+            <div><dt>Accuracy</dt><dd>{acc===null?"—":<Counter value={acc} suffix="%" />}</dd></div>
+            <div><dt>Best streak</dt><dd><Counter value={progress?.stats?.bestStreak||0} /></dd></div>
+            <div><dt>Sessions done</dt><dd><Counter value={progress?.stats?.sessionsCompleted||0} /></dd></div>
+            <div><dt>Questions</dt><dd>{totalQGroup.toLocaleString()}</dd></div>
+          </dl>
+        </section>
       </div>
 
-      {checkpoints.length>0 && (
-        <>
-          <div className="section-head">
-            <div><h2>Continue practicing</h2><p>Your unfinished practice sessions — saved automatically.</p></div>
-          </div>
-          <div className="checkpoint-list">
-            {checkpoints.map(({catId,checkpoint:cp,cat})=>{
-              const done=cp.completedCount||0;
-              const total=cp.totalUnique||0;
-              const pct=total>0?Math.round((done/total)*100):0;
-              return (
-                <div key={catId} className="checkpoint-item">
-                  <div className="ci-top">
-                    <span className="cat-icon" style={{"--tone":toneOf(cat.title)}}>{monogram(cat.title)}</span>
-                    <div style={{minWidth:0}}>
-                      <div className="ci-title">{cat.title}</div>
-                      <div className="ci-meta">
-                        <span>{catLabel(cp)} · question {Math.min(total, done+1)} of {total}</span>
-                        <span>Mastered {cp.mastered||0} · {timeAgo(cp.updatedAt)}</span>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="resume-progress">
-                    <div className="bar"><div className="fill" style={{width:pct+"%"}}></div></div>
-                    <span>{pct}%</span>
-                  </div>
-                  <div className="ci-actions">
-                    <Link href={resumeHref(catId,cp)} className="btn small"><IconPlay size={13}/>Resume</Link>
-                    <Link href={`/subject/${catId}`} className="btn small ghost">View subject</Link>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </>
+      {(checkpoints.length>1 || weak) && (
+        <section className="sessions" aria-label="More to continue">
+          {checkpoints.slice(1).map(({catId,checkpoint:cp,cat})=>(
+            <div key={catId} className="row">
+              <div className="row-main">
+                <Link href={`/subject/${catId}`}><b>{cat.title}</b><small>{cpLine(cp)} · mastered {cp.mastered||0} · {timeAgo(cp.updatedAt)}</small></Link>
+              </div>
+              <span className="row-end">{cpPct(cp)}%</span>
+              <Link href={resumeHref(catId,cp)} className="btn secondary" aria-label={`Resume ${cat.title}`}>Resume</Link>
+            </div>
+          ))}
+          {weak && (
+            <Link href={`/quiz/${weak.catId}?mode=practice&type=sub&idx=${weak.idx}`} className="row go-focus">
+              <IconBolt size={22}/>
+              <span className="row-main"><b>Suggested focus: {weak.name}</b><small>{weak.catTitle} · best {weak.pct}%</small></span>
+              <IconArrowRight/>
+            </Link>
+          )}
+        </section>
       )}
 
-      <div className="section-head" ref={gridRef} style={{scrollMarginTop:80}}>
-        <div><h2>Question banks</h2><p>{activeMeta?.blurb || "Choose a bank, then pick a subject."}</p></div>
-      </div>
-      <div className="app-switcher">
-        {groups.map(g=>{
-          const gCats=cats.filter(c=>c.group===g.id);
-          const gTotal=gCats.reduce((a,c)=>a+catTotal(c),0);
-          const daily=isToday ? (progress?.dailyTestCorrect?.counts?.[g.id]||0) : 0;
-          return (
-            <button key={g.id} className={`app-tab ${activeApp===g.id?"active":""}`} onClick={()=>{setActiveApp(g.id); setFilter("all");}} aria-pressed={activeApp===g.id}>
-              <span className="app-tab-icon">{g.code}</span>
-              <span className="app-tab-text">
-                <span className="app-tab-label">{g.label}</span>
-                <span className="app-tab-meta">{gCats.length} subjects · {gTotal.toLocaleString()} questions</span>
-                <span className="daily-count" title="Correct answers today in Test mode — resets at midnight IST">
-                  <span className={`daily-dot ${daily>0?"on":""}`}></span>
-                  Today: {user ? <Counter value={daily} /> : "—"} correct
-                </span>
-              </span>
-              <span className={`daily-pill ${daily>0?"has-count":""}`} aria-hidden>{user ? daily : "—"}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {weak && (
-        <Link href={`/quiz/${weak.catId}?mode=practice&type=sub&idx=${weak.idx}`} className="focus-card" style={{margin:"0 0 18px"}}>
-          <span className="stat-icon amber"><IconBolt/></span>
-          <span style={{minWidth:0}}>
-            <span className="ft">Suggested focus</span>
-            <div className="fb">{weak.name} <span>· {weak.catTitle} · best {weak.pct}%</span></div>
-          </span>
-          <IconArrowRight className="go"/>
-        </Link>
-      )}
-
-      <div className="toolbar">
-        <label className="searchbar">
-          <IconSearch/>
-          <input ref={searchRef} type="text" placeholder="Search subjects…" value={search} onChange={e=>setSearch(e.target.value)} aria-label="Search subjects" />
-          <kbd className="hide-xs">/</kbd>
-        </label>
-        <div className="filter-chips" role="tablist" aria-label="Filter subjects">
-          <button className={filter==="all"?"active":""} onClick={()=>setFilter("all")}>All <span className="count">{counts.all}</span></button>
-          <button className={filter==="new"?"active":""} onClick={()=>setFilter("new")}>Not started <span className="count">{counts.new}</span></button>
-          <button className={filter==="progress"?"active":""} onClick={()=>setFilter("progress")}>In progress <span className="count">{counts.progress}</span></button>
-          <button className={filter==="done"?"active":""} onClick={()=>setFilter("done")}>Completed <span className="count">{counts.done}</span></button>
+      <section className="section" ref={listRef} style={{scrollMarginTop:72}}>
+        <h2>Subjects</h2>
+        <div className="seg tall" style={{"--n":groups.length,"--at":Math.max(0,groups.findIndex(g=>g.id===activeApp))}}>
+          {groups.map(g=>{
+            const gCats=cats.filter(c=>c.group===g.id);
+            const daily=isToday ? (progress?.dailyTestCorrect?.counts?.[g.id]||0) : 0;
+            return (
+              <button key={g.id} className={activeApp===g.id?"on":""} onClick={()=>{setActiveApp(g.id); setFilter("all");}} aria-pressed={activeApp===g.id} title={g.blurb}>
+                <span>{g.label.split(" / ")[0]}</span>
+                <small>{gCats.length} subjects · {user ? `${daily} today` : `${gCats.reduce((a,c)=>a+catTotal(c),0).toLocaleString()} Qs`}</small>
+              </button>
+            );
+          })}
         </div>
-        <select className="mf-select" style={{width:"auto",minWidth:170,background:"var(--card)"}} value={sort} onChange={e=>setSort(e.target.value)} aria-label="Sort subjects">
-          <option value="default">Sort: Default</option>
-          <option value="az">Sort: A–Z</option>
-          <option value="size">Sort: Most questions</option>
-          <option value="progress">Sort: Least progress</option>
-        </select>
-      </div>
+        <div className="tools">
+          <label className="search">
+            <IconSearch size={20}/>
+            <input ref={searchRef} type="text" placeholder="Search subjects" value={search} onChange={e=>setSearch(e.target.value)} aria-label="Search subjects" />
+            <kbd>/</kbd>
+          </label>
+          <select className="field" value={filter} onChange={e=>setFilter(e.target.value)} aria-label="Filter subjects">
+            <option value="all">All {counts.all}</option>
+            <option value="new">Not started {counts.new}</option>
+            <option value="progress">In progress {counts.progress}</option>
+            <option value="done">Completed {counts.done}</option>
+          </select>
+          <select className="field" value={sort} onChange={e=>setSort(e.target.value)} aria-label="Sort subjects">
+            <option value="default">Sort: Default</option>
+            <option value="az">Sort: A–Z</option>
+            <option value="size">Sort: Most questions</option>
+            <option value="progress">Sort: Least progress</option>
+          </select>
+        </div>
 
-      <div className="category-grid">
-        {sorted.length===0 ? (
-          <div className="empty-state">
-            <IconSearch size={28}/>
-            <b>{groupCats.length===0 ? "No subjects here yet" : "No subjects match"}</b>
-            {groupCats.length===0 ? "New subjects will appear here as soon as they're added." : "Try a different search or filter."}
-          </div>
-        ) : sorted.map(cat=>{
-            const total=catTotal(cat);
+        <div className="list">
+          {sorted.length===0 ? (
+            <div className="empty">
+              <b>{groupCats.length===0 ? "No subjects here yet" : "No subjects match"}</b>
+              {groupCats.length===0 ? "New subjects will appear here as soon as they're added." : "Try a different search or filter."}
+            </div>
+          ) : sorted.map(cat=>{
             const best=(progress?.bestScores?.[cat.id]||{})["FULL"];
             const attempted=cat.subcats.filter((_,i)=>progress?.bestScores?.[cat.id]?.[String(i)]).length;
             const pct=cat.subcats.length?Math.round((attempted/cat.subcats.length)*100):0;
             const st=categoryStatus(cat,progress);
             return (
-              <Link key={cat.id} href={`/subject/${cat.id}`}>
-                <div className="category-card" style={{"--tone":toneOf(cat.title)}}>
-                  <div className="cat-top">
-                    <span className="cat-icon">{monogram(cat.title)}</span>
-                    <span className={`cat-status ${st}`}>{st==="new"?"Not started":st==="done"?"Completed":`${pct}% done`}</span>
-                  </div>
-                  <h2>{cat.title}</h2>
-                  <p>{cat.description || `${cat.subcats.length} chapters of objective questions.`}</p>
-                  <div className="cat-progress-row"><span><b>{cat.subcats.length}</b> chapters · <b>{total.toLocaleString()}</b> Qs</span><span>{best ? `Last ${best.pct}%` : ""}</span></div>
-                  <div className="cat-progress-bar"><div className="cat-progress-fill" style={{width:pct+"%"}}></div></div>
-                </div>
+              <Link key={cat.id} href={`/subject/${cat.id}`} className="row">
+                <span className="row-main">
+                  <b>{cat.title}</b>
+                  <small>{cat.subcats.length} chapters · {catTotal(cat).toLocaleString()} questions{best ? ` · last ${best.pct}%` : ""}</small>
+                </span>
+                {st==="done" && <span className="row-end done"><IconCheck/>Completed</span>}
+                {st==="progress" && <span className="row-end row-progress">{pct}% done<Bar pct={pct} size="thin"/></span>}
+                <IconArrowRight/>
               </Link>
             );
           })}
-      </div>
+        </div>
+      </section>
     </>
   );
 }
@@ -297,6 +250,11 @@ export default function HomePage(){
 function greeting(){
   const h=new Date().getHours();
   return h<12?"Good morning":h<17?"Good afternoon":"Good evening";
+}
+function cpPct(cp){ return cp.totalUnique>0 ? Math.round(((cp.completedCount||0)/cp.totalUnique)*100) : 0; }
+function cpLine(cp){
+  const total=cp.totalUnique||0;
+  return `${catLabel(cp)} · question ${Math.min(total,(cp.completedCount||0)+1)} of ${total}`;
 }
 function catTotal(cat){ return (cat.subcats||[]).reduce((s,sc)=>s+(sc.count||0),0); }
 function sortCats(list, sort, progress){

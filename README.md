@@ -2,14 +2,14 @@
 
 Converted from the original static HTML quiz app to a full-stack **Next.js 14 (App Router)** application with **MongoDB** backend, authentication, cloud progress sync, and an Admin panel. Questions, users, and progress are all stored in MongoDB (see "How Questions Are Stored" below — this replaced the earlier JSON-file-on-disk approach).
 
-UI: Design System v4 (`app/globals.css`) — light/dark themes, gradient brand, intro animation, and layouts tuned for phone, tablet and laptop. Logo glyph: Lucide "graduation-cap" (ISC) — see `public/brand/CREDITS.md`.
+UI: Design System v5 "Calm list, on glass" (`app/globals.css`) — plain lists on see-through panels over soft theme colors, light/dark themes, short touch animations, chapters that turn greener with every finished test, and layouts made for a tablet first (portrait and landscape), then phone and laptop. Logo glyph: Lucide "graduation-cap" (ISC) — see `public/brand/CREDITS.md`.
 
 ## Stack
 - Next.js 14 + React 18 (App Router, client + server components)
 - MongoDB + Mongoose
 - JWT (httpOnly cookie) + bcryptjs for auth
 - MongoDB `Category` collection for questions (see `lib/questions.js`) — an earlier fs/JSON approach was fully replaced by this
-- Fonts self-hosted via `next/font` (Plus Jakarta Sans, JetBrains Mono)
+- Font self-hosted via `next/font` (Plus Jakarta Sans)
 
 ## Folder Structure
 ```
@@ -17,7 +17,7 @@ quiz-app/
 ├── app/
 │   ├── layout.js               Root layout + AuthProvider + Navbar
 │   ├── page.js                 Home — app switcher, search, filter, subject grid
-│   ├── globals.css             Design system v4 (tokens, components, responsive)
+│   ├── globals.css             Design system v5 (tokens, components, responsive)
 │   ├── auth/
 │   │   ├── login/page.js
 │   │   └── signup/page.js
@@ -36,7 +36,7 @@ quiz-app/
 ├── models/
 │   ├── User.js                 {name,email,passwordHash,role}
 │   └── Progress.js             {userId, bestScores, bookmarks, missCounts, mastery, stats, hiddenCategories}
-├── components/               Navbar, Logo, Icons, SplashScreen (intro), AuthShell, dialogs
+├── components/               Navbar, Logo, Icons, Bar, SplashScreen (intro), AuthShell, dialogs
 ├── hooks/useListenPlayer.js  Listen & Learn engine (cloud TTS or device voice)
 ├── components/ReelFeed.js    Listen & Learn screen (one question per swipe)
 ├── components/ScribbleLayer.js  Temporary pen / finger writing on a question

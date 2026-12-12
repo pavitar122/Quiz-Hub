@@ -2,8 +2,8 @@
 import { useEffect, useRef, useState } from "react";
 
 // Animates from 0 (or its previous value) up to `value` whenever `value` changes.
-// Renders as a plain span so it drops into existing markup (e.g. inside .num / .stat-chip .num).
-export default function Counter({ value, duration = 700, suffix = "", className = "" }) {
+// Renders as a plain span so it drops into existing markup (numbers are tabular, so they do not jiggle).
+export default function Counter({ value, duration = 700, suffix = "" }) {
   const [display, setDisplay] = useState(0);
   const fromRef = useRef(0);
   const rafRef = useRef(null);
@@ -27,5 +27,5 @@ export default function Counter({ value, duration = 700, suffix = "", className 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
 
-  return <span className={`count-up ${className}`}>{display}{suffix}</span>;
+  return <span style={{ fontVariantNumeric: "tabular-nums" }}>{display}{suffix}</span>;
 }

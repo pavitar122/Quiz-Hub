@@ -3,11 +3,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { useRouter } from "next/navigation";
 import ConfirmDialog from "@/components/ConfirmDialog";
-import { monogram, toneOf } from "@/lib/badge";
+import Bar from "@/components/Bar";
 import { COLOR_THEMES, applyColorTheme } from "@/lib/themes";
 import {
-  IconGrid, IconBook, IconUsers, IconLayers, IconUser, IconChart, IconSearch, IconMenu,
-  IconDownload, IconPlus, IconArrowRight, IconSparkle,
+  IconSearch, IconMenu, IconDownload, IconPlus, IconArrowRight, IconArrowUp, IconArrowDown,
+  IconCheck, IconX, IconEdit, IconCopy, IconTrash, IconChevron,
 } from "@/components/Icons";
 
 const EMPTY_FORM = {
@@ -1069,12 +1069,12 @@ export default function AdminPage() {
 
   if (loading)
     return (
-      <div className="loading-row">
-        <span className="spinner"></span> Loading…
+      <div className="loading">
+        <span className="spinner" /> Loading…
       </div>
     );
   if (!user || user.role !== "admin")
-    return <div className="empty-note">Not authorized.</div>;
+    return <div className="empty">Not authorized.</div>;
 
   const activeChapter =
     activeChapterIdx !== null && editCat
@@ -1088,358 +1088,205 @@ export default function AdminPage() {
     if (id) guardedNav(() => loadCat(id));
   };
 
+  const renameForm = (
+    <div className="inline-form">
+      <input
+        className="field"
+        autoFocus
+        aria-label="Chapter name"
+        value={renaming?.value ?? ""}
+        onChange={(e) => setRenaming({ ...renaming, value: e.target.value })}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") submitRename();
+          if (e.key === "Escape") cancelRename();
+        }}
+      />
+      <button className="btn" disabled={busy} onClick={submitRename}>{busy ? <span className="spinner" /> : "Save"}</button>
+      <button className="btn ghost" onClick={cancelRename}>Cancel</button>
+    </div>
+  );
+
   return (
     <>
-      <div className="admin-hero">
-        <div>
-          <span className="dwg-tag">Admin panel</span>
-          <h1>
-            {view === "dashboard" ? "Dashboard" : view === "users" ? "Users" : "Manage questions"}
-          </h1>
-          <p>
-            {view === "dashboard"
-              ? "An at-a-glance view of the question bank and learners."
-              : view === "users"
-                ? "Account access and learning activity — authentication data is never shown."
-                : "Create subjects, organise chapters, and add, edit or remove questions. Every change is saved to MongoDB."}
-          </p>
-        </div>
+      <div className="admin-top">
+        <h1>Admin</h1>
         {view !== "users" && (
           <button
-            className="btn grad"
+            className="btn"
             onClick={() => {
               setView("subjects");
               setNewSubjectOpen(true);
               setSidebarOpen(true);
             }}
           >
-            <IconPlus size={16} />
-            New subject
+            <IconPlus />New subject
           </button>
         )}
       </div>
 
-      <div
-        className="admin-toplevel-tabs"
-        role="tablist"
-        aria-label="Admin sections"
-      >
-        <button
-          role="tab"
-          aria-selected={view === "dashboard"}
-          className={view === "dashboard" ? "active" : ""}
-          onClick={() => setView("dashboard")}
-        >
-          <IconGrid size={16} />
-          Dashboard
-        </button>
-        <button
-          role="tab"
-          aria-selected={view === "subjects"}
-          className={view === "subjects" ? "active" : ""}
-          onClick={() => setView("subjects")}
-        >
-          <IconBook size={16} />
-          Subjects
-        </button>
-        <button
-          role="tab"
-          aria-selected={view === "users"}
-          className={view === "users" ? "active" : ""}
-          onClick={() => setView("users")}
-        >
-          <IconUsers size={16} />
-          Users
-        </button>
-      </div>
-
-      <div className="admin-overview">
-        <div className="stat-chip">
-          <span className="stat-icon"><IconBook /></span>
-          <div className="stat-body">
-            <div className="num">{overview.totalSubjects}</div>
-            <div className="lab">Subjects</div>
-          </div>
-        </div>
-        <div className="stat-chip">
-          <span className="stat-icon teal"><IconLayers /></span>
-          <div className="stat-body">
-            <div className="num">{overview.totalSubtopics}</div>
-            <div className="lab">Chapters</div>
-          </div>
-        </div>
-        <div className="stat-chip">
-          <span className="stat-icon amber"><IconSparkle /></span>
-          <div className="stat-body">
-            <div className="num">{overview.totalQuestions.toLocaleString()}</div>
-            <div className="lab">Questions</div>
-          </div>
-        </div>
-        {dashStats ? (
-          <div className="stat-chip">
-          <span className="stat-icon green"><IconUsers /></span>
-          <div className="stat-body">
-            <div className="num">{dashStats.totalUsers}</div>
-            <div className="lab">Users</div>
-          </div>
-        </div>
-        ) : (
-          <div className="stat-chip">
-          <span className="stat-icon green"><IconGrid /></span>
-          <div className="stat-body">
-            <div className="num">{overview.totalGroups}</div>
-            <div className="lab">Apps covered</div>
-          </div>
-        </div>
-        )}
-        {dashStats && (
-          <div className="stat-chip">
-          <span className="stat-icon"><IconChart /></span>
-          <div className="stat-body">
-            <div className="num">{dashStats.activeUsers}</div>
-            <div className="lab">Active · 30 days</div>
-          </div>
-        </div>
-        )}
-        {dashStats && (
-          <div className="stat-chip">
-          <span className="stat-icon amber"><IconUser /></span>
-          <div className="stat-body">
-            <div className="num">{dashStats.inactiveUsers}</div>
-            <div className="lab">No activity</div>
-          </div>
-        </div>
-        )}
+      <div className="seg admin-nav" role="tablist" aria-label="Admin sections" style={{ "--n": 3, "--at": ["dashboard", "subjects", "users"].indexOf(view) }}>
+        {[["dashboard", "Dashboard"], ["subjects", "Subjects"], ["users", "Users"]].map(([key, label]) => (
+          <button key={key} role="tab" aria-selected={view === key} className={view === key ? "on" : ""} onClick={() => setView(key)}>{label}</button>
+        ))}
       </div>
 
       {msg && (
-        <div
-          className={`message-banner ${msg.type === "ok" ? "ok" : "err"}`}
-          role="status"
-          aria-live="polite"
-        >
+        <div className={`notice ${msg.type === "ok" ? "ok" : ""}`} role="status" aria-live="polite">
           <span>{msg.text}</span>
-          <button onClick={() => setMsg(null)} aria-label="Dismiss">
-            ×
-          </button>
+          <button className="icon-btn" onClick={() => setMsg(null)} aria-label="Dismiss"><IconX /></button>
         </div>
       )}
 
       {view === "dashboard" && (
-        <div className="dash-grid">
-        <div className="admin-panel">
-          <div className="admin-panel-head" style={{ marginBottom: 10 }}>
-            <h2 className="admin-panel-title" style={{ fontSize: 18 }}>Recently updated</h2>
-          </div>
-          {!dashStats ? (
-            <div style={{ display: "grid", gap: 8 }}>
-              {[0, 1, 2].map((i) => (
-                <div
-                  key={i}
-                  className="skeleton skeleton-line w-100"
-                  style={{ height: 46, borderRadius: 10 }}
-                />
-              ))}
-            </div>
-          ) : dashStats.recentSubjects?.length ? (
-            <div className="recent-list">
-              {dashStats.recentSubjects.map((s) => (
-                <button
-                  key={s.id}
-                  className="recent-item"
-                  onClick={() => goToSubjects(s.id)}
-                >
-                  <span className="cat-icon" style={{ "--tone": toneOf(s.title), width: 38, height: 38, borderRadius: 11, fontSize: 12 }}>{monogram(s.title)}</span>
-                  <span className="sli-text">
-                    <span className="sli-title">{s.title}</span>
-                    <span className="sli-meta">
-                      {GROUP_LABELS[s.group] || s.group} · updated{" "}
-                      {timeAgo(s.updatedAt)}
-                    </span>
-                  </span>
-                  <IconArrowRight className="recent-arrow" size={16} />
-                </button>
-              ))}
-            </div>
-          ) : (
-            <div className="empty-note">
-              No subjects yet — head to the Subjects tab to create one.
-            </div>
-          )}
-          <div className="admin-divider" />
-          <div className="btn-row" style={{ marginTop: 0 }}>
-            <button className="btn small" onClick={() => goToSubjects()}>
-              Manage subjects
-            </button>
-            <button
-              className="btn small secondary"
-              onClick={() => {
-                setView("subjects");
-                setNewSubjectOpen(true);
-                setSidebarOpen(true);
-              }}
-            >
-              <IconPlus size={14} /> New subject
-            </button>
-          </div>
-        </div>
-        <div className="dash-col">
-        <div className="admin-panel">
-          <div className="admin-panel-head" style={{ marginBottom: 6 }}>
-            <h2 className="admin-panel-title" style={{ fontSize: 18 }}>Daily goal</h2>
-            {dailyGoal !== null && <span className="badge neutral">Now {dailyGoal}</span>}
-          </div>
-          <p className="goal-setting-help">
-            How many questions every learner should answer correctly in Test mode each day.
-          </p>
-          <form
-            className="goal-setting-row"
-            onSubmit={(e) => {
-              e.preventDefault();
-              saveDailyGoal();
-            }}
-          >
-            <input
-              className="mf-input"
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={5000}
-              step={1}
-              aria-label="Daily goal in questions"
-              value={goalInput}
-              disabled={dailyGoal === null}
-              onChange={(e) => setGoalInput(e.target.value)}
-            />
-            <span className="goal-setting-unit">questions / day</span>
-            <button
-              className="btn small"
-              type="submit"
-              disabled={goalSaving || dailyGoal === null || String(dailyGoal) === goalInput.trim()}
-            >
-              {goalSaving ? "Saving…" : "Save"}
-            </button>
-          </form>
-        </div>
-        <div className="admin-panel">
-          <div className="admin-panel-head" style={{ marginBottom: 6 }}>
-            <h2 className="admin-panel-title" style={{ fontSize: 18 }}>Color theme</h2>
-          </div>
-          <p className="goal-setting-help">
-            Colors for the whole app, for every learner. Light and dark mode both follow it.
-          </p>
-          <div className="theme-grid" role="radiogroup" aria-label="Color theme">
-            {COLOR_THEMES.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                role="radio"
-                aria-checked={colorTheme === t.id}
-                className={`theme-option ${colorTheme === t.id ? "active" : ""}`}
-                disabled={colorTheme === null || !!themeSaving}
-                onClick={() => saveColorTheme(t.id)}
-              >
-                <span
-                  className="theme-swatch"
-                  style={{ background: `linear-gradient(135deg, ${t.swatch[0]}, ${t.swatch[1]} 55%, ${t.swatch[2]})` }}
-                />
-                <span className="theme-name">{themeSaving === t.id ? "Saving…" : t.name}</span>
-                {colorTheme === t.id && <span className="theme-check" aria-hidden="true">✓</span>}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="admin-panel">
-          <div className="admin-panel-head" style={{ marginBottom: 16 }}>
-            <h2 className="admin-panel-title" style={{ fontSize: 18 }}>Question bank</h2>
-            <span className="badge neutral">{overview.totalQuestions.toLocaleString()} total</span>
-          </div>
-          <div className="dist-list">
-            {GROUP_ORDER.map((g) => {
-              const list = cats.filter((c) => c.group === g);
-              const qs = list.reduce((a, c) => a + totalQuestionsOf(c), 0);
-              const pct = overview.totalQuestions ? Math.round((qs / overview.totalQuestions) * 100) : 0;
-              return (
-                <div key={g} className="dist-row">
-                  <div className="dl-top">
-                    {GROUP_LABELS[g] || g}
-                    <span>{list.length} subjects · {qs.toLocaleString()} Qs</span>
-                  </div>
-                  <div className="dist-bar"><i style={{ width: pct + "%" }} /></div>
+        <>
+          <dl className="stats admin-stats">
+            <div><dt>Subjects</dt><dd>{overview.totalSubjects}</dd></div>
+            <div><dt>Chapters</dt><dd>{overview.totalSubtopics}</dd></div>
+            <div><dt>Questions</dt><dd>{overview.totalQuestions.toLocaleString()}</dd></div>
+            {dashStats ? (
+              <>
+                <div><dt>Users</dt><dd>{dashStats.totalUsers}</dd></div>
+                <div><dt>Active · 30 days</dt><dd>{dashStats.activeUsers}</dd></div>
+                <div><dt>No activity</dt><dd>{dashStats.inactiveUsers}</dd></div>
+              </>
+            ) : (
+              <div><dt>Apps covered</dt><dd>{overview.totalGroups}</dd></div>
+            )}
+          </dl>
+          <div className="dash">
+            <div>
+              <section className="panel">
+                <div className="head">
+                  <h2>Daily goal</h2>
+                  {dailyGoal !== null && <span>Now <b>{dailyGoal}</b></span>}
                 </div>
-              );
-            })}
+                <p className="muted">How many questions every learner should answer correctly in Test mode each day.</p>
+                <form className="goal-form" onSubmit={(e) => { e.preventDefault(); saveDailyGoal(); }}>
+                  <input
+                    className="field"
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={5000}
+                    step={1}
+                    aria-label="Daily goal in questions"
+                    value={goalInput}
+                    disabled={dailyGoal === null}
+                    onChange={(e) => setGoalInput(e.target.value)}
+                  />
+                  questions a day
+                  <button className="btn" type="submit" disabled={goalSaving || dailyGoal === null || String(dailyGoal) === goalInput.trim()}>
+                    {goalSaving ? "Saving…" : "Save"}
+                  </button>
+                </form>
+              </section>
+
+              <section className="panel">
+                <h2>Color theme</h2>
+                <p className="muted">For the whole app and every learner. Light and dark mode both follow it.</p>
+                <div className="themes" role="radiogroup" aria-label="Color theme">
+                  {COLOR_THEMES.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={colorTheme === t.id}
+                      className={`theme ${colorTheme === t.id ? "on" : ""}`}
+                      disabled={colorTheme === null || !!themeSaving}
+                      onClick={() => saveColorTheme(t.id)}
+                    >
+                      <i style={{ background: t.swatch }}>{colorTheme === t.id && <IconCheck size={14} />}</i>
+                      {themeSaving === t.id ? "Saving…" : t.name}
+                    </button>
+                  ))}
+                </div>
+              </section>
+
+              <section className="panel">
+                <div className="head">
+                  <h2>Question bank</h2>
+                  <span><b>{overview.totalQuestions.toLocaleString()}</b> total</span>
+                </div>
+                <div className="dist">
+                  {GROUP_ORDER.map((g) => {
+                    const list = cats.filter((c) => c.group === g);
+                    const qs = list.reduce((a, c) => a + totalQuestionsOf(c), 0);
+                    return (
+                      <div key={g}>
+                        <div className="head">
+                          <b>{GROUP_LABELS[g] || g}</b>
+                          <span>{list.length} subjects · {qs.toLocaleString()} questions</span>
+                        </div>
+                        <Bar pct={overview.totalQuestions ? Math.round((qs / overview.totalQuestions) * 100) : 0} />
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            </div>
+
+            <div>
+              <section className="panel">
+                <h2>Recently updated</h2>
+                {!dashStats ? (
+                  <div>{[0, 1, 2].map((i) => <div key={i} className="skeleton" style={{ height: 56 }} />)}</div>
+                ) : dashStats.recentSubjects?.length ? (
+                  <div>
+                    {dashStats.recentSubjects.map((s) => (
+                      <button key={s.id} className="row" onClick={() => goToSubjects(s.id)}>
+                        <span className="row-main"><b>{s.title}</b><small>{GROUP_LABELS[s.group] || s.group} · updated {timeAgo(s.updatedAt)}</small></span>
+                        <IconArrowRight />
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="muted">No subjects yet. Create one with New subject.</p>
+                )}
+              </section>
+
+              <section className="panel">
+                <h2>Largest subjects</h2>
+                <div>
+                  {[...cats]
+                    .sort((a, b) => totalQuestionsOf(b) - totalQuestionsOf(a))
+                    .slice(0, 5)
+                    .map((c) => (
+                      <button key={c.id} className="row" onClick={() => goToSubjects(c.id)}>
+                        <span className="row-main"><b>{c.title}</b><small>{c.subcats.length} chapters · {totalQuestionsOf(c).toLocaleString()} questions</small></span>
+                        <IconArrowRight />
+                      </button>
+                    ))}
+                  {cats.length === 0 && <p className="muted">No subjects yet.</p>}
+                </div>
+              </section>
+            </div>
           </div>
-          <div className="admin-divider" />
-          <div className="admin-panel-sub" style={{ marginBottom: 8 }}>LARGEST SUBJECTS</div>
-          <div className="top-subjects">
-            {[...cats]
-              .sort((a, b) => totalQuestionsOf(b) - totalQuestionsOf(a))
-              .slice(0, 5)
-              .map((c) => (
-                <button key={c.id} className="recent-item" onClick={() => goToSubjects(c.id)}>
-                  <span className="cat-icon" style={{ "--tone": toneOf(c.title), width: 34, height: 34, borderRadius: 10, fontSize: 11 }}>{monogram(c.title)}</span>
-                  <span className="sli-text">
-                    <span className="sli-title">{c.title}</span>
-                    <span className="sli-meta">{c.subcats.length} chapters · {totalQuestionsOf(c).toLocaleString()} Qs</span>
-                  </span>
-                  <IconArrowRight className="recent-arrow" size={16} />
-                </button>
-              ))}
-            {cats.length === 0 && <div className="empty-note" style={{ padding: 12 }}>No subjects yet.</div>}
-          </div>
-        </div>
-        </div>
-        </div>
+        </>
       )}
 
       {view === "users" && (
-        <section
-          className="admin-panel users-workspace"
-          aria-label="User management"
-        >
-          <div className="admin-panel-head">
-            <div>
-              <h2 className="admin-panel-title">Users</h2>
-              <div className="admin-panel-sub">
-                View account access and learning activity without exposing
-                authentication data.
-              </div>
-            </div>
-            <span className="badge neutral">{userPagination.total} total</span>
+        <section className="panel" aria-label="User management">
+          <div className="head">
+            <h2>Users</h2>
+            <span><b>{userPagination.total}</b> total</span>
           </div>
-          <div className="filter-bar users-filter-bar">
-            <div
-              className="searchbar filter-search"
-              style={{ marginBottom: 0 }}
-            >
-              <IconSearch />
-              <input
-                aria-label="Search users"
-                placeholder="Search name or email…"
-                value={userSearch}
-                onChange={(e) => setUserSearch(e.target.value)}
-              />
-            </div>
-            <button
-              className="btn small secondary"
-              onClick={() => refreshUsers(1, userSearch)}
-              disabled={usersLoading}
-            >
-              {usersLoading ? <span className="spinner"></span> : "Refresh"}
+          <p className="muted">Account access and learning activity. Sign-in data is never shown.</p>
+          <div className="tools">
+            <label className="search">
+              <IconSearch size={20} />
+              <input aria-label="Search users" placeholder="Search name or email" value={userSearch} onChange={(e) => setUserSearch(e.target.value)} />
+            </label>
+            <button className="btn secondary" onClick={() => refreshUsers(1, userSearch)} disabled={usersLoading}>
+              {usersLoading ? <span className="spinner" /> : "Refresh"}
             </button>
           </div>
           {usersLoading ? (
-            <div className="users-list" aria-label="Loading users">
-              {[0, 1, 2, 3].map((i) => (
-                <div key={i} className="skeleton skeleton-card user-skeleton" />
-              ))}
-            </div>
+            <div role="status" aria-label="Loading users">{[0, 1, 2, 3].map((i) => <div key={i} className="skeleton" style={{ height: 56 }} />)}</div>
           ) : users.length === 0 ? (
-            <div className="empty-note">No users match this search.</div>
+            <div className="empty">No users match this search.</div>
           ) : (
-            <div className="table-wrap users-table-wrap">
-              <table className="admin-table users-table">
+            <div className="table-wrap">
+              <table className="table">
                 <thead>
                   <tr>
                     <th>User</th>
@@ -1451,73 +1298,25 @@ export default function AdminPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {users.map((item) => {
-                    const accuracy = item.progress?.attempted
-                      ? Math.round(
-                          (item.progress.correct / item.progress.attempted) *
-                            100,
-                        )
-                      : null;
-                    return (
-                      <tr key={item.id}>
-                        <td>
-                          <div className="user-cell">
-                            <span className="avatar">
-                              {monogram(item.name || item.email)}
-                            </span>
-                            <span className="sli-text">
-                              <strong className="sli-title">{item.name}</strong>
-                              <span className="sli-meta">{item.email}</span>
-                            </span>
-                          </div>
-                        </td>
-                        <td>
-                          <span
-                            className={`badge ${item.role === "admin" ? "edited" : "new"}`}
-                          >
-                            {item.role === "admin" ? "Admin" : "Active"}
-                          </span>
-                        </td>
-                        <td className="mono">
-                          {new Date(item.createdAt).toLocaleDateString()}
-                        </td>
-                        <td className="mono">
-                          {item.progress?.attempted || 0}
-                        </td>
-                        <td className="mono">
-                          {accuracy === null ? "—" : `${accuracy}%`}
-                        </td>
-                        <td className="mono">
-                          {item.progress?.updatedAt
-                            ? timeAgo(item.progress.updatedAt)
-                            : "No activity"}
-                        </td>
-                      </tr>
-                    );
-                  })}
+                  {users.map((item) => (
+                    <tr key={item.id}>
+                      <td><b>{item.name}</b><small>{item.email}</small></td>
+                      <td><span className={`tag ${item.role === "admin" ? "accent" : ""}`}>{item.role === "admin" ? "Admin" : "Active"}</span></td>
+                      <td className="num">{new Date(item.createdAt).toLocaleDateString()}</td>
+                      <td className="num">{item.progress?.attempted || 0}</td>
+                      <td className="num">{item.progress?.attempted ? `${Math.round((item.progress.correct / item.progress.attempted) * 100)}%` : "—"}</td>
+                      <td className="num">{item.progress?.updatedAt ? timeAgo(item.progress.updatedAt) : "No activity"}</td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
           )}
           {userPagination.pages > 1 && (
-            <div className="pagination users-pagination">
-              <button
-                className="btn small secondary"
-                disabled={userPage <= 1 || usersLoading}
-                onClick={() => refreshUsers(userPage - 1, userSearch)}
-              >
-                Previous
-              </button>
-              <span className="pagination-label mono">
-                Page {userPage} of {userPagination.pages}
-              </span>
-              <button
-                className="btn small secondary"
-                disabled={userPage >= userPagination.pages || usersLoading}
-                onClick={() => refreshUsers(userPage + 1, userSearch)}
-              >
-                Next
-              </button>
+            <div className="pager">
+              <button className="btn secondary" disabled={userPage <= 1 || usersLoading} onClick={() => refreshUsers(userPage - 1, userSearch)}>Previous</button>
+              <span>Page {userPage} of {userPagination.pages}</span>
+              <button className="btn secondary" disabled={userPage >= userPagination.pages || usersLoading} onClick={() => refreshUsers(userPage + 1, userSearch)}>Next</button>
             </div>
           )}
         </section>
@@ -1525,620 +1324,223 @@ export default function AdminPage() {
 
       {view === "subjects" && (
         <div className="admin-shell">
-          {sidebarOpen && (
-            <div
-              className="sidebar-backdrop"
-              onClick={() => setSidebarOpen(false)}
-            />
-          )}
-          {/* Sidebar */}
-          <aside className={`admin-sidebar ${sidebarOpen ? "open" : ""}`}>
-            <div className="admin-sidebar-head">
-              <h3>Subjects ({cats.length})</h3>
-              <div className="btn-row" style={{ marginTop: 0 }}>
-                <button
-                  className="btn small"
-                  onClick={() => setNewSubjectOpen((o) => !o)}
-                >
-                  {newSubjectOpen ? "Cancel" : <><IconPlus size={14} /> New</>}
-                </button>
-                <button
-                  className="sidebar-close"
-                  onClick={() => setSidebarOpen(false)}
-                  aria-label="Close subjects panel"
-                >
-                  ×
-                </button>
+          {sidebarOpen && <div className="side-shade" onClick={() => setSidebarOpen(false)} />}
+          {/* Subject list: a column on wide screens, a drawer on the rest */}
+          <aside className={`side ${sidebarOpen ? "open" : ""}`} aria-label="Subjects">
+            <div className="head">
+              <h2>Subjects <span className="muted">{cats.length}</span></h2>
+              <div className="btn-row">
+                <button className="btn ghost" onClick={() => setNewSubjectOpen((o) => !o)}>{newSubjectOpen ? "Cancel" : <><IconPlus />New</>}</button>
+                <button className="icon-btn side-close" onClick={() => setSidebarOpen(false)} aria-label="Close subjects panel"><IconX size={22} /></button>
               </div>
             </div>
 
-            {newSubjectOpen && (
-              <div className="form-panel" style={{ marginBottom: 14 }}>
-                <div className="form-panel-head">
-                  <span className="fp-title">New subject</span>
-                </div>
-                <div className="mf-field">
-                  <label className="mf-label">Title</label>
-                  <input
-                    className="mf-input"
-                    placeholder="e.g. Soil Mechanics"
-                    value={newSubject.title}
-                    onChange={(e) =>
-                      setNewSubject({ ...newSubject, title: e.target.value })
-                    }
-                  />
-                </div>
-                <div className="mf-field">
-                  <label className="mf-label">Description</label>
-                  <input
-                    className="mf-input"
-                    placeholder="Short description (optional)"
-                    value={newSubject.description}
-                    onChange={(e) =>
-                      setNewSubject({
-                        ...newSubject,
-                        description: e.target.value,
-                      })
-                    }
-                  />
-                </div>
-                <div className="mf-field" style={{ marginBottom: 10 }}>
-                  <label className="mf-label">App / group</label>
-                  <select
-                    className="mf-select"
-                    value={newSubject.group}
-                    onChange={(e) =>
-                      setNewSubject({ ...newSubject, group: e.target.value })
-                    }
-                  >
-                    <option value="civil1">Civil 1</option>
-                    <option value="civil2">Civil 2</option>
-                    <option value="nontechnical">Non-Technical</option>
-                  </select>
-                </div>
-                <div className="btn-row">
-                  <button
-                    className="btn small"
-                    disabled={busy}
-                    onClick={handleCreateSubject}
-                  >
-                    {busy ? (
-                      <span className="spinner"></span>
-                    ) : (
-                      "Create Subject"
-                    )}
-                  </button>
-                </div>
-              </div>
-            )}
+            <label className="search" style={{ flex: "none" }}>
+              <IconSearch size={20} />
+              <input placeholder="Search subjects" aria-label="Search subjects" value={sidebarSearch} onChange={(e) => setSidebarSearch(e.target.value)} />
+            </label>
 
-            <div className="admin-search">
-              <IconSearch size={16} />
-              <input
-                placeholder="Search subjects…"
-                value={sidebarSearch}
-                onChange={(e) => setSidebarSearch(e.target.value)}
-              />
-            </div>
+            <div className="side-scroll">
+              {newSubjectOpen && (
+                <div className="form-box">
+                  <b>New subject</b>
+                  <div>
+                    <label className="label" htmlFor="ns-title">Title</label>
+                    <input id="ns-title" className="field" placeholder="e.g. Soil Mechanics" value={newSubject.title} onChange={(e) => setNewSubject({ ...newSubject, title: e.target.value })} />
+                  </div>
+                  <div>
+                    <label className="label" htmlFor="ns-desc">Description</label>
+                    <input id="ns-desc" className="field" placeholder="Short description (optional)" value={newSubject.description} onChange={(e) => setNewSubject({ ...newSubject, description: e.target.value })} />
+                  </div>
+                  <div>
+                    <label className="label" htmlFor="ns-group">App / group</label>
+                    <GroupSelect id="ns-group" value={newSubject.group} onChange={(group) => setNewSubject({ ...newSubject, group })} />
+                  </div>
+                  <button className="btn" disabled={busy} onClick={handleCreateSubject}>{busy ? <span className="spinner" /> : "Create subject"}</button>
+                </div>
+              )}
 
-            <div className="sidebar-scroll">
-              <div className="subject-list">
-                {!catsLoaded && (
-                  <div style={{ padding: "4px 0 12px" }}>
-                    {[0, 1, 2, 3].map((i) => (
-                      <div
-                        key={i}
-                        className="skeleton skeleton-line w-100"
-                        style={{
-                          height: 40,
-                          marginBottom: 8,
-                          borderRadius: 10,
-                        }}
-                      />
+              {!catsLoaded && [0, 1, 2, 3].map((i) => <div key={i} className="skeleton" style={{ height: 48 }} />)}
+              {catsLoaded && filteredCats.length === 0 && (
+                <p className="muted">
+                  {sidebarSearch.trim() ? (
+                    <>No subjects match &quot;{sidebarSearch}&quot;. <button className="link-btn" onClick={() => setSidebarSearch("")}>Clear search</button></>
+                  ) : "No subjects yet — create one to get started."}
+                </p>
+              )}
+              {GROUP_ORDER.filter((g) => groupedCats[g] && groupedCats[g].length > 0).map((g) => {
+                const open = !collapsedGroups[g] || !!sidebarSearch.trim();
+                const list = groupedCats[g];
+                return (
+                  <div key={g}>
+                    <button className="side-group" aria-expanded={open} onClick={() => toggleGroup(g)}>
+                      <span><IconChevron size={16} />{GROUP_LABELS[g] || g}</span>
+                      {list.length}
+                    </button>
+                    {open && list.map((c) => (
+                      <button key={c.id} className={`side-item ${selectedId === c.id ? "on" : ""}`} aria-current={selectedId === c.id || undefined} onClick={() => guardedNav(() => loadCat(c.id))}>
+                        <b>{c.title}</b>
+                        <small>{c.subcats.length} chapters · {totalQuestionsOf(c)} questions</small>
+                      </button>
                     ))}
                   </div>
-                )}
-                {catsLoaded && filteredCats.length === 0 && (
-                  <div className="empty-note" style={{ padding: "16px 0" }}>
-                    {sidebarSearch.trim() ? (
-                      <>
-                        No subjects match &quot;{sidebarSearch}&quot;.{" "}
-                        <button
-                          className="link-btn"
-                          onClick={() => setSidebarSearch("")}
-                        >
-                          Clear search
-                        </button>
-                      </>
-                    ) : (
-                      "No subjects yet — create one to get started."
-                    )}
-                  </div>
-                )}
-                {GROUP_ORDER.filter(
-                  (g) => groupedCats[g] && groupedCats[g].length > 0,
-                ).map((g) => {
-                  const isCollapsed =
-                    !!collapsedGroups[g] && !sidebarSearch.trim();
-                  const list = groupedCats[g];
-                  return (
-                    <div key={g} className="group-section">
-                      <div
-                        className={`group-section-head ${!isCollapsed ? "open" : ""}`}
-                        onClick={() => toggleGroup(g)}
-                      >
-                        <div className="gs-left">
-                          <span className="gs-chevron">▶</span>
-                          <span className="gs-label">
-                            {GROUP_LABELS[g] || g}
-                          </span>
-                        </div>
-                        <span className="gs-count">{list.length}</span>
-                      </div>
-                      {!isCollapsed && (
-                        <div className="group-section-body">
-                          {list.map((c) => (
-                            <button
-                              key={c.id}
-                              className={`subject-list-item ${selectedId === c.id ? "active" : ""}`}
-                              onClick={() => guardedNav(() => loadCat(c.id))}
-                            >
-                              <span
-                                className="cat-icon"
-                                style={{ "--tone": toneOf(c.title), width: 34, height: 34, borderRadius: 10, fontSize: 11, boxShadow: "none" }}
-                              >
-                                {monogram(c.title)}
-                              </span>
-                              <span className="sli-text">
-                                <span className="sli-title">{c.title}</span>
-                                <span className="sli-meta">
-                                  {c.subcats.length} chapters ·{" "}
-                                  {totalQuestionsOf(c)} Qs
-                                </span>
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+                );
+              })}
 
-              <div className="admin-divider" />
-              <div className="admin-sidebar-head" style={{ marginBottom: 8 }}>
-                <h3>Import JSON</h3>
-              </div>
-              <div className="mf-field" style={{ marginBottom: 10 }}>
-                <select
-                  className="mf-select"
-                  value={importGroup}
-                  onChange={(e) => setImportGroup(e.target.value)}
-                >
-                  <option value="civil1">Civil 1</option>
-                  <option value="civil2">Civil 2</option>
-                  <option value="nontechnical">Non-Technical</option>
-                </select>
-              </div>
-              <div className="import-drop" style={{ marginBottom: 10 }}>
-                <input
-                  type="file"
-                  accept=".json,.js,.txt"
-                  onChange={(e) => handleFileChosen(e.target.files[0])}
-                />
-              </div>
-              {importPreview &&
-                (importPreview.error ? (
-                  <div
-                    className="import-preview err"
-                    style={{ marginBottom: 10 }}
-                  >
-                    {importPreview.error}
-                  </div>
+              <div className="side-import">
+                <b>Import JSON</b>
+                <GroupSelect value={importGroup} onChange={setImportGroup} label="Group for the imported subject" />
+                <input type="file" accept=".json,.js,.txt" aria-label="File to import" onChange={(e) => handleFileChosen(e.target.files[0])} />
+                {importPreview && (importPreview.error ? (
+                  <div className="notice" style={{ margin: 0 }}>{importPreview.error}</div>
                 ) : (
-                  <div
-                    className="import-preview ok"
-                    style={{ marginBottom: 10 }}
-                  >
-                    <strong>{importPreview.title}</strong> ·{" "}
-                    {importPreview.subcats} chapter
-                    {importPreview.subcats === 1 ? "" : "s"} ·{" "}
-                    {importPreview.questions} question
-                    {importPreview.questions === 1 ? "" : "s"}
-                  </div>
+                  <p className="small-text">
+                    <b>{importPreview.title}</b> · {importPreview.subcats} chapter{importPreview.subcats === 1 ? "" : "s"} · {importPreview.questions} question{importPreview.questions === 1 ? "" : "s"}
+                  </p>
                 ))}
-              <button
-                className="btn small secondary"
-                style={{ width: "100%" }}
-                disabled={busy || !importFile || importPreview?.error}
-                onClick={handleImport}
-              >
-                {busy ? (
-                  <span className="spinner"></span>
-                ) : (
-                  "Import as New Subject"
-                )}
-              </button>
+                <button className="btn secondary" disabled={busy || !importFile || importPreview?.error} onClick={handleImport}>
+                  {busy ? <span className="spinner" /> : "Import as new subject"}
+                </button>
+              </div>
             </div>
           </aside>
 
-          {/* Main */}
-          <div className="admin-main">
-            <button
-              className="btn small secondary sidebar-toggle"
-              onClick={() => setSidebarOpen(true)}
-            >
-              <IconMenu size={16} /> Subjects
-              {editCat ? ` · ${editCat.title}` : ""}
-            </button>
+          <div>
+            <button className="btn secondary side-toggle" onClick={() => setSidebarOpen(true)}><IconMenu />{editCat ? "Change subject" : "Choose a subject"}</button>
             {!editCat && (
-              <div className="empty-state" style={{ padding: "56px 20px" }}>
-                <IconBook size={30} />
+              <div className="empty">
                 <b>Pick a subject to manage</b>
-                Select a subject from the list, or create a new one, to start
-                managing its chapters and questions.
+                Select a subject from the list, or create a new one, to start managing its chapters and questions.
               </div>
             )}
 
             {editCat && (
               <>
-                <div className="admin-panel">
-                  <div className="admin-panel-head">
-                    <div>
-                      <h2 className="admin-panel-title serif">
-                        {editCat.title}
-                      </h2>
-                      <div
-                        className="admin-panel-sub"
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 8,
-                          flexWrap: "wrap",
-                        }}
-                      >
-                        <button
-                          className={`copy-chip ${copied ? "copied" : ""}`}
-                          onClick={copyId}
-                        >
-                          {copied ? "Copied ✓" : `ID: ${editCat.id}`}
-                        </button>
-                        <span>
-                          {GROUP_LABELS[editCat.group] || editCat.group} ·{" "}
-                          {totalQuestionsOf(editCat)} questions ·{" "}
-                          {editCat.subcats.length} chapters
-                        </span>
-                      </div>
-                      {editCat.description && (
-                        <p
-                          style={{
-                            marginTop: 10,
-                            fontSize: 14,
-                            color: "var(--muted)",
-                          }}
-                        >
-                          {editCat.description}
-                        </p>
-                      )}
-                    </div>
-                    <button
-                      className="btn small secondary"
-                      onClick={() => exportSubject(editCat)}
-                    >
-                      <IconDownload size={15} /> Export JSON
-                    </button>
-                  </div>
-
-                  <div className="admin-tabs">
-                    <button
-                      className={activeTab === "content" ? "active" : ""}
-                      onClick={() => guardedNav(() => setActiveTab("content"))}
-                    >
-                      Questions
-                    </button>
-                    <button
-                      className={activeTab === "settings" ? "active" : ""}
-                      onClick={() => setActiveTab("settings")}
-                    >
-                      Settings
-                      {isMetaDirty && (
-                        <span className="unsaved-dot" title="Unsaved changes" />
-                      )}
-                    </button>
+                <div className="admin-subject">
+                  <h2>{editCat.title}</h2>
+                  {editCat.description && <p className="muted">{editCat.description}</p>}
+                  <div className="btn-row">
+                    <span>{GROUP_LABELS[editCat.group] || editCat.group} · {totalQuestionsOf(editCat)} questions · {editCat.subcats.length} chapters</span>
+                    <button className="chip quiet" onClick={copyId}>{copied ? "Copied ✓" : `ID: ${editCat.id}`}</button>
+                    <button className="chip" onClick={() => exportSubject(editCat)}><IconDownload />Export JSON</button>
                   </div>
                 </div>
 
-                {activeTab === "content" && (
-                  <div className="admin-panel">
-                    <div
-                      className="admin-panel-sub"
-                      style={{ marginBottom: 10 }}
-                    >
-                      CHAPTERS
-                    </div>
+                <div className="seg" style={{ "--n": 2, "--at": activeTab === "settings" ? 1 : 0 }}>
+                  <button className={activeTab === "content" ? "on" : ""} aria-pressed={activeTab === "content"} onClick={() => guardedNav(() => setActiveTab("content"))}>Questions</button>
+                  <button className={activeTab === "settings" ? "on" : ""} aria-pressed={activeTab === "settings"} onClick={() => setActiveTab("settings")}>
+                    Settings{isMetaDirty && <span className="dot" title="Unsaved changes" />}
+                  </button>
+                </div>
 
-                    <div className="chapter-strip">
-                      <button
-                        className={`chapter-chip ${activeChapterIdx === null ? "active" : ""}`}
-                        onClick={() => setActiveChapterIdx(null)}
-                      >
-                        All chapters{" "}
-                        <span className="chip-count">
-                          {totalQuestionsOf(editCat)}
-                        </span>
-                      </button>
+                {activeTab === "content" && (
+                  <section className="panel">
+                    <div className="chips">
+                      <button className={`chip ${activeChapterIdx === null ? "on" : ""}`} onClick={() => setActiveChapterIdx(null)}>All chapters <small>{totalQuestionsOf(editCat)}</small></button>
                       {editCat.subcats.map((sc, i) => (
-                        <button
-                          key={i}
-                          className={`chapter-chip ${activeChapterIdx === i ? "active" : ""}`}
-                          onClick={() => setActiveChapterIdx(i)}
-                        >
-                          {sc.name}{" "}
-                          <span className="chip-count">
-                            {sc.questions.length}
-                          </span>
-                        </button>
+                        <button key={i} className={`chip ${activeChapterIdx === i ? "on" : ""}`} onClick={() => setActiveChapterIdx(i)}>{sc.name} <small>{sc.questions.length}</small></button>
                       ))}
-                      <button
-                        className="chapter-chip add"
-                        onClick={() => setNewChapterOpen((o) => !o)}
-                      >
-                        {newChapterOpen ? "Cancel" : "+ Add chapter"}
-                      </button>
+                      <button className="chip quiet" onClick={() => setNewChapterOpen((o) => !o)}>{newChapterOpen ? "Cancel" : "+ Add chapter"}</button>
                     </div>
 
                     {newChapterOpen && (
-                      <div
-                        className="add-subtopic-row"
-                        style={{ marginBottom: 14 }}
-                      >
+                      <div className="inline-form">
                         <input
-                          className="mf-input"
+                          className="field"
                           autoFocus
-                          placeholder="New chapter name…"
+                          placeholder="New chapter name"
+                          aria-label="New chapter name"
                           value={newChapterName}
                           onChange={(e) => setNewChapterName(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") handleAddChapter();
-                          }}
+                          onKeyDown={(e) => { if (e.key === "Enter") handleAddChapter(); }}
                         />
-                        <button
-                          className="btn small"
-                          disabled={busy}
-                          onClick={handleAddChapter}
-                        >
-                          {busy ? <span className="spinner"></span> : "Add"}
-                        </button>
+                        <button className="btn" disabled={busy} onClick={handleAddChapter}>{busy ? <span className="spinner" /> : "Add"}</button>
                       </div>
                     )}
 
                     {activeChapter && (
-                      <div className="chapter-toolbar">
-                        {renaming && renaming.subIdx === activeChapterIdx ? (
-                          <div
-                            className="subtopic-rename-row"
-                            style={{ flex: 1 }}
-                          >
-                            <input
-                              className="mf-input"
-                              autoFocus
-                              value={renaming.value}
-                              onChange={(e) =>
-                                setRenaming({
-                                  ...renaming,
-                                  value: e.target.value,
-                                })
-                              }
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") submitRename();
-                                if (e.key === "Escape") cancelRename();
-                              }}
-                            />
-                            <button
-                              className="btn small"
-                              disabled={busy}
-                              onClick={submitRename}
-                            >
-                              {busy ? (
-                                <span className="spinner"></span>
-                              ) : (
-                                "Save"
-                              )}
-                            </button>
-                            <button
-                              className="btn small ghost"
-                              onClick={cancelRename}
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        ) : (
+                      <div className="strip">
+                        {renaming && renaming.subIdx === activeChapterIdx ? renameForm : (
                           <>
-                            <span
-                              className="mono"
-                              style={{ fontSize: 11.5, color: "var(--muted)" }}
-                            >
-                              Managing chapter &quot;{activeChapter.name}&quot;
-                            </span>
-                            <div className="btn-row" style={{ marginTop: 0 }}>
-                              <button
-                                className="icon-action"
-                                onClick={() =>
-                                  startRename(
-                                    activeChapterIdx,
-                                    activeChapter.name,
-                                  )
-                                }
-                              >
-                                Rename
-                              </button>
-                              <button
-                                className="icon-action danger"
-                                onClick={() =>
-                                  requestDeleteSubtopic(activeChapterIdx)
-                                }
-                              >
-                                Delete Chapter
-                              </button>
+                            <b>{activeChapter.name}</b>
+                            <div className="btn-row">
+                              <button className="btn ghost" onClick={() => startRename(activeChapterIdx, activeChapter.name)}>Rename</button>
+                              <button className="btn ghost" style={{ color: "var(--danger)" }} onClick={() => requestDeleteSubtopic(activeChapterIdx)}>Delete chapter</button>
                             </div>
                           </>
                         )}
                       </div>
                     )}
 
-                    <div className="filter-bar">
-                      <input
-                        ref={qSearchRef}
-                        className="mf-input filter-search"
-                        placeholder={
-                          activeChapter
-                            ? `Search within "${activeChapter.name}"…`
-                            : "Search all questions in this subject… (press /)"
-                        }
-                        value={qSearch}
-                        onChange={(e) => setQSearch(e.target.value)}
-                      />
-                      <select
-                        className="mf-select sort-select"
-                        value={sortBy}
-                        onChange={(e) => setSortBy(e.target.value)}
-                        aria-label="Sort questions"
-                      >
-                        <option value="num">Sort: # (default)</option>
+                    <div className="tools">
+                      <label className="search">
+                        <IconSearch size={20} />
+                        <input
+                          ref={qSearchRef}
+                          aria-label="Search questions"
+                          placeholder={activeChapter ? "Search in this chapter" : "Search all questions"}
+                          value={qSearch}
+                          onChange={(e) => setQSearch(e.target.value)}
+                        />
+                        <kbd>/</kbd>
+                      </label>
+                      <select className="field" value={sortBy} onChange={(e) => setSortBy(e.target.value)} aria-label="Sort questions">
+                        <option value="num">Sort: #</option>
                         <option value="az">Sort: A–Z</option>
                         <option value="za">Sort: Z–A</option>
                       </select>
-                      <button className="btn small" onClick={openAddModal}>
-                        <IconPlus size={14} /> Add question
-                      </button>
+                      <button className="btn" onClick={openAddModal}><IconPlus />Add</button>
                     </div>
-                    <div className="admin-hint">
-                      Tip: click a row to edit · click the answer letter to set
-                      the correct option · press / to search
-                    </div>
+                    <p className="muted small-text">Tap a row to edit. Tap the answer letter to change the correct option.</p>
 
                     {selectedQs.size > 0 && (
-                      <div className="bulk-bar">
-                        <span className="mono bulk-bar-label">
-                          {selectedQs.size} selected
-                        </span>
-                        <div className="btn-row" style={{ marginTop: 0 }}>
-                          <button
-                            className="btn small ghost"
-                            onClick={clearSelection}
-                          >
-                            Clear
-                          </button>
-                          <button
-                            className="btn small danger"
-                            onClick={requestBulkDelete}
-                          >
-                            Delete Selected
-                          </button>
+                      <div className="strip">
+                        <b>{selectedQs.size} selected</b>
+                        <div className="btn-row">
+                          <button className="btn ghost" onClick={clearSelection}>Clear</button>
+                          <button className="btn danger" onClick={requestBulkDelete}>Delete selected</button>
                         </div>
                       </div>
                     )}
 
                     {editCat.subcats.length === 0 ? (
-                      <div className="empty-note">
-                        No chapters yet — add one above to start adding
-                        questions.
-                      </div>
+                      <div className="empty">No chapters yet — add one above to start adding questions.</div>
                     ) : flatQuestions.length === 0 ? (
-                      <div className="empty-note">
-                        {qSearch
-                          ? `No questions match "${qSearch}".`
-                          : "No questions here yet."}
-                      </div>
+                      <div className="empty">{qSearch ? `No questions match "${qSearch}".` : "No questions here yet."}</div>
                     ) : (
                       <>
                         <div className="table-wrap">
-                          <table className="admin-table qtable">
+                          <table className="table">
                             <thead>
                               <tr>
-                                <th style={{ width: 36 }}>
-                                  <input
-                                    type="checkbox"
-                                    className="qtable-checkbox"
-                                    checked={pageAllSelected}
-                                    onChange={toggleSelectPage}
-                                    aria-label="Select all on this page"
-                                  />
-                                </th>
-                                <th style={{ width: 54 }}>#</th>
-                                {activeChapterIdx === null && (
-                                  <th style={{ width: 160 }}>Chapter</th>
-                                )}
+                                <th className="tight"><label className="check"><input type="checkbox" checked={pageAllSelected} onChange={toggleSelectPage} aria-label="Select all on this page" /></label></th>
+                                <th>#</th>
                                 <th>Question</th>
-                                <th className="qtable-ans-col">Ans</th>
-                                <th className="qtable-actions-col"></th>
+                                <th>Answer</th>
+                                <th className="tight"><span className="sr-only">Actions</span></th>
                               </tr>
                             </thead>
                             <tbody>
                               {pageItems.map((q) => (
-                                <tr
-                                  key={`${q.subIdx}-${q.num}`}
-                                  className={`qtable-row ${selectedQs.has(qKey(q)) ? "selected" : ""}`}
-                                  onClick={() => openEditModal(q.subIdx, q)}
-                                >
+                                <tr key={`${q.subIdx}-${q.num}`} className={`pick ${selectedQs.has(qKey(q)) ? "selected" : ""}`} onClick={() => openEditModal(q.subIdx, q)}>
+                                  <td className="tight" onClick={(e) => e.stopPropagation()}>
+                                    <label className="check"><input type="checkbox" checked={selectedQs.has(qKey(q))} onChange={() => toggleSelectQ(q)} aria-label={`Select question ${q.num}`} /></label>
+                                  </td>
+                                  <td className="num">{q.num}</td>
+                                  <td>
+                                    {q.text.slice(0, 130)}{q.text.length > 130 ? "…" : ""}
+                                    {activeChapterIdx === null && <small>{editCat.subcats[q.subIdx].name}</small>}
+                                  </td>
                                   <td onClick={(e) => e.stopPropagation()}>
-                                    <input
-                                      type="checkbox"
-                                      className="qtable-checkbox"
-                                      checked={selectedQs.has(qKey(q))}
-                                      onChange={() => toggleSelectQ(q)}
-                                      aria-label={`Select question ${q.num}`}
-                                    />
-                                  </td>
-                                  <td className="mono qtable-num">{q.num}</td>
-                                  {activeChapterIdx === null && (
-                                    <td className="qtable-chapter">
-                                      {editCat.subcats[q.subIdx].name}
-                                    </td>
-                                  )}
-                                  <td className="qtable-text">
-                                    {q.text.slice(0, 130)}
-                                    {q.text.length > 130 ? "…" : ""}
-                                  </td>
-                                  <td className="qtable-ans" onClick={(e) => e.stopPropagation()}>
-                                    <button
-                                      className="ans-chip"
-                                      title="Click to change the correct answer"
-                                      aria-label={`Set correct answer for question ${q.num}`}
-                                      onClick={() =>
-                                        cycleAnswer(q.subIdx, q.num)
-                                      }
-                                    >
+                                    <button className="answer-btn" title="Tap to change the correct answer" aria-label={`Correct answer for question ${q.num} is ${String.fromCharCode(65 + q.correct)}. Tap to change`} onClick={() => cycleAnswer(q.subIdx, q.num)}>
                                       {String.fromCharCode(65 + q.correct)}
                                     </button>
                                   </td>
-                                  <td
-                                    className="qtable-actions"
-                                    onClick={(e) => e.stopPropagation()}
-                                  >
-                                    <div className="qtable-actions-inner">
-                                    <button
-                                      className="icon-action"
-                                      onClick={() => openEditModal(q.subIdx, q)}
-                                    >
-                                      Edit
-                                    </button>
-                                    <button
-                                      className="icon-action"
-                                      onClick={() =>
-                                        openDuplicateModal(q.subIdx, q)
-                                      }
-                                    >
-                                      Copy
-                                    </button>
-                                    <button
-                                      className="icon-action danger"
-                                      onClick={() =>
-                                        requestDeleteQuestion(q.subIdx, q.num)
-                                      }
-                                    >
-                                      Del
-                                    </button>
+                                  <td className="tight" onClick={(e) => e.stopPropagation()}>
+                                    <div className="btn-row">
+                                      <button className="icon-btn" title="Edit" aria-label={`Edit question ${q.num}`} onClick={() => openEditModal(q.subIdx, q)}><IconEdit size={20} /></button>
+                                      <button className="icon-btn" title="Copy" aria-label={`Copy question ${q.num}`} onClick={() => openDuplicateModal(q.subIdx, q)}><IconCopy size={20} /></button>
+                                      <button className="icon-btn" title="Delete" aria-label={`Delete question ${q.num}`} onClick={() => requestDeleteQuestion(q.subIdx, q.num)}><IconTrash size={20} /></button>
                                     </div>
                                   </td>
                                 </tr>
@@ -2148,221 +1550,69 @@ export default function AdminPage() {
                         </div>
 
                         {totalPages > 1 && (
-                          <div className="pagination">
-                            <button
-                              className="btn small ghost"
-                              disabled={page <= 1}
-                              onClick={() => setPage((p) => Math.max(1, p - 1))}
-                            >
-                              ‹ Prev
-                            </button>
-                            <span className="mono pagination-label">
-                              Page {Math.min(page, totalPages)} of {totalPages}{" "}
-                              · {flatQuestions.length} questions
-                            </span>
-                            <button
-                              className="btn small ghost"
-                              disabled={page >= totalPages}
-                              onClick={() =>
-                                setPage((p) => Math.min(totalPages, p + 1))
-                              }
-                            >
-                              Next ›
-                            </button>
+                          <div className="pager">
+                            <button className="btn secondary" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>Previous</button>
+                            <span>Page {Math.min(page, totalPages)} of {totalPages} · {flatQuestions.length} questions</span>
+                            <button className="btn secondary" disabled={page >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>Next</button>
                           </div>
                         )}
                       </>
                     )}
-                  </div>
+                  </section>
                 )}
 
                 {activeTab === "settings" && (
-                  <div className="admin-panel">
-                    <div
-                      className="admin-panel-sub"
-                      style={{
-                        marginBottom: 14,
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 8,
-                      }}
-                    >
-                      SUBJECT DETAILS
-                      {isMetaDirty && (
-                        <span className="unsaved-badge">Unsaved changes</span>
-                      )}
-                    </div>
-                    <div
-                      className="subject-meta-grid"
-                      style={{ marginBottom: 6 }}
-                    >
-                      <div className="mf-field">
-                        <label className="mf-label">Title</label>
-                        <input
-                          className="mf-input"
-                          value={metaForm.title}
-                          onChange={(e) =>
-                            setMetaForm({ ...metaForm, title: e.target.value })
-                          }
-                        />
+                  <>
+                    <section className="panel">
+                      <div className="head">
+                        <h2>Subject details</h2>
+                        {isMetaDirty && <span className="tag accent">Unsaved changes</span>}
                       </div>
-                      <div className="mf-field">
-                        <label className="mf-label">App / group</label>
-                        <select
-                          className="mf-select"
-                          value={metaForm.group}
-                          onChange={(e) =>
-                            setMetaForm({ ...metaForm, group: e.target.value })
-                          }
-                        >
-                          <option value="civil1">Civil 1</option>
-                          <option value="civil2">Civil 2</option>
-                          <option value="nontechnical">Non-Technical</option>
-                        </select>
+                      <div className="form-grid">
+                        <div>
+                          <label className="label" htmlFor="meta-title">Title</label>
+                          <input id="meta-title" className="field" value={metaForm.title} onChange={(e) => setMetaForm({ ...metaForm, title: e.target.value })} />
+                        </div>
+                        <div>
+                          <label className="label" htmlFor="meta-group">App / group</label>
+                          <GroupSelect id="meta-group" value={metaForm.group} onChange={(group) => setMetaForm({ ...metaForm, group })} />
+                        </div>
+                        <div className="wide">
+                          <label className="label" htmlFor="meta-desc">Description</label>
+                          <input id="meta-desc" className="field" value={metaForm.description} onChange={(e) => setMetaForm({ ...metaForm, description: e.target.value })} />
+                        </div>
                       </div>
-                      <div
-                        className="mf-field"
-                        style={{ gridColumn: "1 / -1" }}
-                      >
-                        <label className="mf-label">Description</label>
-                        <input
-                          className="mf-input"
-                          value={metaForm.description}
-                          onChange={(e) =>
-                            setMetaForm({
-                              ...metaForm,
-                              description: e.target.value,
-                            })
-                          }
-                        />
+                      <div className="btn-row">
+                        <button className="btn" disabled={busy || !isMetaDirty} onClick={saveSubjectMeta}>{busy ? <span className="spinner" /> : "Save changes"}</button>
+                        <button className="btn ghost" disabled={!isMetaDirty} onClick={() => setMetaForm(savedMetaForm)}>Reset</button>
                       </div>
-                    </div>
-                    <div className="btn-row">
-                      <button
-                        className="btn small"
-                        disabled={busy || !isMetaDirty}
-                        onClick={saveSubjectMeta}
-                      >
-                        {busy ? (
-                          <span className="spinner"></span>
-                        ) : (
-                          "Save Changes"
-                        )}
-                      </button>
-                      <button
-                        className="btn small ghost"
-                        disabled={!isMetaDirty}
-                        onClick={() => setMetaForm(savedMetaForm)}
-                      >
-                        Reset
-                      </button>
-                    </div>
+                    </section>
 
-                    <div className="admin-divider" />
+                    <section className="panel">
+                      <div className="head"><h2>Chapters</h2><span>{editCat.subcats.length}</span></div>
+                      <div>
+                        {editCat.subcats.map((sc, sIdx) => (
+                          <div key={sIdx} className="row">
+                            {renaming && renaming.subIdx === sIdx ? renameForm : (
+                              <>
+                                <span className="row-main"><b>{sc.name}</b><small>{sc.questions.length} questions</small></span>
+                                <button className="btn ghost" onClick={() => startRename(sIdx, sc.name)}>Rename</button>
+                                <button className="icon-btn" title="Delete" aria-label={`Delete chapter ${sc.name}`} onClick={() => requestDeleteSubtopic(sIdx)}><IconTrash size={20} /></button>
+                              </>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </section>
 
-                    <div
-                      className="admin-panel-sub"
-                      style={{ marginBottom: 12 }}
-                    >
-                      CHAPTERS ({editCat.subcats.length})
-                    </div>
-                    <div className="table-wrap" style={{ marginBottom: 4 }}>
-                      <table className="admin-table">
-                        <thead>
-                          <tr>
-                            <th>Chapter</th>
-                            <th style={{ width: 90 }}>Questions</th>
-                            <th style={{ width: 150 }}></th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {editCat.subcats.map((sc, sIdx) => (
-                            <tr key={sIdx}>
-                              <td>
-                                {renaming && renaming.subIdx === sIdx ? (
-                                  <div className="subtopic-rename-row">
-                                    <input
-                                      className="mf-input"
-                                      autoFocus
-                                      value={renaming.value}
-                                      onChange={(e) =>
-                                        setRenaming({
-                                          ...renaming,
-                                          value: e.target.value,
-                                        })
-                                      }
-                                      onKeyDown={(e) => {
-                                        if (e.key === "Enter") submitRename();
-                                        if (e.key === "Escape") cancelRename();
-                                      }}
-                                    />
-                                    <button
-                                      className="btn small"
-                                      disabled={busy}
-                                      onClick={submitRename}
-                                    >
-                                      {busy ? (
-                                        <span className="spinner"></span>
-                                      ) : (
-                                        "Save"
-                                      )}
-                                    </button>
-                                    <button
-                                      className="btn small ghost"
-                                      onClick={cancelRename}
-                                    >
-                                      Cancel
-                                    </button>
-                                  </div>
-                                ) : (
-                                  sc.name
-                                )}
-                              </td>
-                              <td className="mono">{sc.questions.length}</td>
-                              <td className="qtable-actions">
-                                {!(renaming && renaming.subIdx === sIdx) && (
-                                  <>
-                                    <button
-                                      className="icon-action"
-                                      onClick={() => startRename(sIdx, sc.name)}
-                                    >
-                                      Rename
-                                    </button>
-                                    <button
-                                      className="icon-action danger"
-                                      onClick={() =>
-                                        requestDeleteSubtopic(sIdx)
-                                      }
-                                    >
-                                      Delete
-                                    </button>
-                                  </>
-                                )}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-
-                    <div className="admin-divider" />
-
-                    <div className="danger-zone">
-                      <div className="danger-zone-title">Danger Zone</div>
-                      <p>
-                        Permanently deletes &quot;{editCat.title}&quot; and all{" "}
-                        {totalQuestionsOf(editCat)} of its questions across{" "}
-                        {editCat.subcats.length} chapters. This can&apos;t be
-                        undone.
+                    <section className="panel">
+                      <h2>Delete subject</h2>
+                      <p className="muted">
+                        Permanently deletes &quot;{editCat.title}&quot; and all {totalQuestionsOf(editCat)} of its questions across {editCat.subcats.length} chapters. This can&apos;t be undone.
                       </p>
-                      <button
-                        className="btn small danger"
-                        onClick={requestDeleteSubject}
-                      >
-                        Delete Subject
-                      </button>
-                    </div>
-                  </div>
+                      <button className="btn danger" onClick={requestDeleteSubject}>Delete subject</button>
+                    </section>
+                  </>
                 )}
               </>
             )}
@@ -2474,225 +1724,103 @@ function QuestionModal({
     }
   };
   return (
-    <div
-      className="modal-overlay"
-      ref={overlayRef}
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onCancel();
-      }}
-    >
-      <div
-        className="modal-panel"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="qmodal-title"
-        onKeyDown={onKeyDown}
-      >
+    <div className="overlay" ref={overlayRef} onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
+      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="qmodal-title" onKeyDown={onKeyDown}>
         <div className="modal-head">
           <div>
-            <div className="mono modal-eyebrow">
-              {chapterName}
-              {mode === "edit" && questionNum != null
-                ? ` · Question #${questionNum}`
-                : " · New question"}
-            </div>
-            <h3 id="qmodal-title" className="serif">
-              {mode === "edit" ? "Edit Question" : "New Question"}
-            </h3>
+            <h2 id="qmodal-title">{mode === "edit" ? "Edit question" : "New question"}</h2>
+            <small>{chapterName}{mode === "edit" && questionNum != null ? ` · Question #${questionNum}` : ""}</small>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <button
-              type="button"
-              className={`icon-action ${preview ? "active" : ""}`}
-              onClick={() => setPreview((p) => !p)}
-              title="Show how students will see this question"
-            >
-              {preview ? "Edit" : "Preview"}
-            </button>
-            <button
-              className="modal-close"
-              onClick={onCancel}
-              aria-label="Close"
-            >
-              ×
-            </button>
+          <div className="btn-row">
+            <button type="button" className="btn ghost" aria-pressed={preview} onClick={() => setPreview((p) => !p)} title="Show how students will see this question">{preview ? "Edit" : "Preview"}</button>
+            <button className="icon-btn" onClick={onCancel} aria-label="Close"><IconX size={22} /></button>
           </div>
         </div>
 
         {preview ? (
           <div className="modal-body">
-            <div className="q-preview">
-              <p
-                className="question-text"
-                style={{ fontSize: 17, whiteSpace: "pre-line" }}
-              >
-                {form.text || "Your question text will appear here…"}
-              </p>
-              <div className="options" style={{ marginBottom: 0 }}>
-                {form.options.map((opt, i) => {
-                  const isCorrect = (parseInt(form.correct) || 0) === i;
-                  return (
-                    <div
-                      key={i}
-                      className={`option-row ${opt.trim() ? "" : "dim"} ${isCorrect && opt.trim() ? "correct" : ""}`}
-                    >
-                      <span className="option-letter">
-                        {String.fromCharCode(65 + i)}
-                      </span>
-                      <span>
-                        {opt || `Option ${String.fromCharCode(65 + i)}`}
-                      </span>
-                      {isCorrect && opt.trim() && (
-                        <span className="stamp stamp-ok">✓ Correct</span>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+            <p className="question">{form.text || "Your question text will appear here…"}</p>
+            <div className="options answered">
+              {form.options.map((opt, i) => {
+                const ok = (parseInt(form.correct) || 0) === i && !!opt.trim();
+                return (
+                  <div key={i} className={`option ${ok ? "ok" : ""}`}>
+                    <b>{ok ? <IconCheck size={22} /> : String.fromCharCode(65 + i)}</b>
+                    <span>{opt || `Option ${String.fromCharCode(65 + i)}`}</span>
+                    {ok && <small>Correct</small>}
+                  </div>
+                );
+              })}
             </div>
-            <div className="q-preview" style={{ marginTop: 10 }}>
-              <span
-                className="label mono"
-                style={{
-                  display: "block",
-                  marginBottom: 6,
-                  fontSize: 10.5,
-                  letterSpacing: ".05em",
-                  textTransform: "uppercase",
-                  color: "var(--accent)",
-                }}
-              >
-                Explanation students see
-              </span>
-              <span style={{ fontSize: 14, lineHeight: 1.6 }}>
-                {form.expl || "—"}
-              </span>
+            <div className="why">
+              <h2>Explanation students see</h2>
+              <p>{form.expl || "—"}</p>
             </div>
           </div>
         ) : (
           <div className="modal-body">
-            <div className="mf-field">
-              <label className="mf-label">Question text</label>
-              <textarea
-                className={`mf-textarea ${formErrors.text ? "mf-error" : ""}`}
-                rows={4}
-                placeholder="Question text"
-                value={form.text}
-                onChange={(e) => setForm({ ...form, text: e.target.value })}
-              />
+            <div>
+              <label className="label" htmlFor="q-text">Question text</label>
+              <textarea id="q-text" className={`field ${formErrors.text ? "bad" : ""}`} rows={4} placeholder="Question text" value={form.text} onChange={(e) => setForm({ ...form, text: e.target.value })} />
             </div>
-            <div className="mf-field">
-              <label className="mf-label">
-                Options — select the correct one · use ▲▼ to reorder
-              </label>
-              {[0, 1, 2, 3].map((i) => (
-                <div
-                  key={i}
-                  className={`mf-option-row ${parseInt(form.correct) === i ? "is-correct" : ""}`}
-                >
-                  <label className="mf-radio" title="Mark as the correct answer">
-                    <input
-                      type="radio"
-                      name="correct"
-                      checked={parseInt(form.correct) === i}
-                      onChange={() => setForm({ ...form, correct: i })}
+            <div>
+              <span className="label">Options — select the correct one, use the arrows to reorder</span>
+              {[0, 1, 2, 3].map((i) => {
+                const letter = String.fromCharCode(65 + i);
+                return (
+                  <div key={i} className={`edit-option ${parseInt(form.correct) === i ? "on" : ""}`}>
+                    <label className="radio" title="Mark as the correct answer">
+                      <input type="radio" name="correct" checked={parseInt(form.correct) === i} onChange={() => setForm({ ...form, correct: i })} />
+                      {letter}
+                    </label>
+                    <textarea
+                      rows={1}
+                      className={`field ${formErrors[`opt${i}`] ? "bad" : ""}`}
+                      placeholder={`Option ${letter}`}
+                      aria-label={`Option ${letter}`}
+                      value={form.options[i]}
+                      onChange={(e) => {
+                        const o = [...form.options];
+                        o[i] = e.target.value;
+                        setForm({ ...form, options: o });
+                      }}
                     />
-                    <span className="option-letter">
-                      {String.fromCharCode(65 + i)}
-                    </span>
-                  </label>
-                  <textarea
-                    rows={1}
-                    className={`mf-input mf-option-input ${formErrors[`opt${i}`] ? "mf-error" : ""}`}
-                    placeholder={`Option ${String.fromCharCode(65 + i)}`}
-                    value={form.options[i]}
-                    onChange={(e) => {
-                      const o = [...form.options];
-                      o[i] = e.target.value;
-                      setForm({ ...form, options: o });
-                    }}
-                  />
-                  <div className="opt-tools">
-                    <button
-                      type="button"
-                      className="opt-move"
-                      title="Move option up"
-                      aria-label={`Move option ${String.fromCharCode(65 + i)} up`}
-                      disabled={i === 0}
-                      onClick={() => moveOption(i, -1)}
-                    >
-                      ▲
-                    </button>
-                    <button
-                      type="button"
-                      className="opt-move"
-                      title="Move option down"
-                      aria-label={`Move option ${String.fromCharCode(65 + i)} down`}
-                      disabled={i === 3}
-                      onClick={() => moveOption(i, 1)}
-                    >
-                      ▼
-                    </button>
+                    <button type="button" className="icon-btn" title="Move option up" aria-label={`Move option ${letter} up`} disabled={i === 0} onClick={() => moveOption(i, -1)}><IconArrowUp /></button>
+                    <button type="button" className="icon-btn" title="Move option down" aria-label={`Move option ${letter} down`} disabled={i === 3} onClick={() => moveOption(i, 1)}><IconArrowDown /></button>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
-            <div className="mf-field" style={{ marginBottom: 4 }}>
-              <label className="mf-label">Explanation</label>
-              <textarea
-                className={`mf-textarea ${formErrors.expl ? "mf-error" : ""}`}
-                rows={3}
-                placeholder="Why this answer is correct"
-                value={form.expl}
-                onChange={(e) => setForm({ ...form, expl: e.target.value })}
-              />
+            <div>
+              <label className="label" htmlFor="q-expl">Explanation</label>
+              <textarea id="q-expl" className={`field ${formErrors.expl ? "bad" : ""}`} rows={3} placeholder="Why this answer is correct" value={form.expl} onChange={(e) => setForm({ ...form, expl: e.target.value })} />
             </div>
-            <div className="mf-hint">
-              Saved permanently to MongoDB · Esc to cancel · Ctrl/Cmd+Enter to
-              save
-              {mode === "add"
-                ? " · Ctrl/Cmd+Shift+Enter to save & add another"
-                : ""}
-              .
+            <div className="kbd-hint">
+              Esc to cancel · Ctrl+Enter to save{mode === "add" ? " · Ctrl+Shift+Enter to save and add another" : ""}
             </div>
           </div>
         )}
 
         <div className="modal-foot">
-          {onDelete && (
-            <button className="btn small danger" onClick={onDelete}>
-              Delete
-            </button>
-          )}
+          {onDelete && <button className="btn danger" onClick={onDelete}>Delete</button>}
           <div style={{ flex: 1 }} />
-          <button className="btn small ghost" onClick={onCancel}>
-            Cancel
-          </button>
+          <button className="btn ghost" onClick={onCancel}>Cancel</button>
           {mode === "add" && (
-            <button
-              className="btn small secondary"
-              disabled={busy}
-              onClick={() => onSubmit(true)}
-              title="Save this question and start the next one immediately"
-            >
-              Save &amp; New
-            </button>
+            <button className="btn secondary" disabled={busy} onClick={() => onSubmit(true)} title="Save this question and start the next one immediately">Save &amp; new</button>
           )}
-          <button
-            className="btn small"
-            disabled={busy}
-            onClick={() => onSubmit(false)}
-          >
-            {busy ? (
-              <span className="spinner"></span>
-            ) : mode === "edit" ? (
-              "Save Changes"
-            ) : (
-              "Add Question"
-            )}
+          <button className="btn" disabled={busy} onClick={() => onSubmit(false)}>
+            {busy ? <span className="spinner" /> : mode === "edit" ? "Save changes" : "Add question"}
           </button>
         </div>
       </div>
     </div>
+  );
+}
+
+function GroupSelect({ value, onChange, id, label }) {
+  return (
+    <select id={id} className="field" value={value} aria-label={label} onChange={(e) => onChange(e.target.value)}>
+      {GROUP_ORDER.map((g) => <option key={g} value={g}>{GROUP_LABELS[g]}</option>)}
+    </select>
   );
 }
