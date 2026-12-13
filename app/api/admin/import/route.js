@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { verifyToken, COOKIE_NAME } from "@/lib/auth";
-import { saveCategory, loadAllCategories } from "@/lib/questions";
+import { saveCategory, loadCategoryIds } from "@/lib/questions";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -42,7 +42,7 @@ export async function POST(req){
     const errors=validate(data);
     if(errors.length) return NextResponse.json({error: errors.join("; ")},{status:400});
     let baseId=slugify(data.id || data.title);
-    const existing=(await loadAllCategories()).map(c=>c.id);
+    const existing=await loadCategoryIds();
     let id=baseId, n=2;
     while(existing.includes(id)){ id=baseId+"-"+n; n++; }
     const subcats=data.subcats.map(sc=>({

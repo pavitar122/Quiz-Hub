@@ -1,172 +1,145 @@
 import { NextResponse } from "next/server";
-import { cookies } from "next/headers";
-import { verifyToken, COOKIE_NAME } from "@/lib/auth";
+import { getUserFromCookies } from "@/lib/auth";
 import { connectDB } from "@/lib/db";
 import Progress from "@/models/Progress";
 import { Category } from "@/models/Category";
+
+// Every write below is one atomic update on the learner's document. Loading
+// the document, changing it and saving it back took three trips to the
+// database, and answers given quickly one after another overwrote each other.
 
 function todayIST(){
   // YYYY-MM-DD in Asia/Kolkata — resets at midnight IST per user request
   return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 }
-function ensureDaily(prog){
-  const today=todayIST();
-  if(!prog.dailyTestCorrect || prog.dailyTestCorrect.date !== today){
-    prog.dailyTestCorrect = { date: today, counts: {} };
-    prog.markModified("dailyTestCorrect");
-    return true;
-  }
-  // ensure counts object exists for older docs
-  if(!prog.dailyTestCorrect.counts || typeof prog.dailyTestCorrect.counts!=="object"){
-    prog.dailyTestCorrect.counts={};
-    prog.markModified("dailyTestCorrect");
-    return true;
-  }
-  return false;
+
+// Subject ids and question keys become part of a field path.
+const isKey=(s)=>typeof s==="string" && s!=="" && !/[.$\0]/.test(s);
+const bad=(error)=>NextResponse.json({error},{status:400});
+
+// The daily counter is kept per group. A subject's group hardly ever changes,
+// so it is not looked up again for every answer.
+const GROUP_TTL=5*60*1000;
+const groups=new Map(); // catId -> { group, at }
+async function groupOf(catId){
+  const hit=groups.get(catId);
+  if(hit && Date.now()-hit.at<GROUP_TTL) return hit.group;
+  const cat=await Category.findOne({id:catId}).select("group").lean();
+  const group=cat?.group || "civil1";
+  if(cat) groups.set(catId,{group,at:Date.now()});
+  return group;
 }
 
-function getUserId(){
-  const token=cookies().get(COOKIE_NAME)?.value;
-  if(!token) return null;
-  const p=verifyToken(token);
-  return p?.id || null;
+function correctAnswer(group){
+  const today=todayIST();
+  const n=(path)=>({$ifNull:["$"+path,0]});
+  const sameDay={$eq:["$dailyTestCorrect.date",today]};
+  const streak={$add:[n("stats.streak"),1]};
+  return [{$set:{
+    "stats.totalAnswered":{$add:[n("stats.totalAnswered"),1]},
+    "stats.totalCorrect":{$add:[n("stats.totalCorrect"),1]},
+    "stats.streak":streak,
+    "stats.bestStreak":{$max:[n("stats.bestStreak"),streak]},
+    // daily test-mode correct counter per group; a new day starts from zero
+    "dailyTestCorrect.date":today,
+    "dailyTestCorrect.counts":{$mergeObjects:[
+      {$cond:[sameDay,{$ifNull:["$dailyTestCorrect.counts",{}]},{}]},
+      {[group]:{$add:[{$cond:[sameDay,n("dailyTestCorrect.counts."+group),0]},1]}},
+    ]},
+  }}];
+}
+
+function toggleBookmark(catId,key){
+  const path="bookmarks."+catId;
+  const list={$ifNull:["$"+path,[]]};
+  return [{$set:{[path]:{$cond:[
+    {$in:[key,list]},
+    {$filter:{input:list,cond:{$ne:["$$this",key]}}},
+    {$concatArrays:[list,[key]]},
+  ]}}}];
 }
 
 export async function GET(){
-  const userId=getUserId();
+  const userId=getUserFromCookies()?.id;
   if(!userId) return NextResponse.json({progress:null});
   await connectDB();
-  let prog=await Progress.findOne({userId});
-  if(!prog){ prog=await Progress.create({userId}); }
-  if(ensureDaily(prog)){
-    await prog.save();
+  let prog=await Progress.findOne({userId}).lean();
+  if(!prog) prog=(await Progress.create({userId})).toObject();
+  const today=todayIST();
+  if(prog.dailyTestCorrect?.date!==today){
+    prog.dailyTestCorrect={date:today,counts:{}};
+    await Progress.updateOne({userId,"dailyTestCorrect.date":{$ne:today}},{$set:{dailyTestCorrect:prog.dailyTestCorrect}});
   }
-  return NextResponse.json({progress: prog});
+  return NextResponse.json({progress:prog});
 }
 
 export async function POST(req){
-  const userId=getUserId();
+  const userId=getUserFromCookies()?.id;
   if(!userId) return NextResponse.json({error:"Not authenticated"},{status:401});
   const body=await req.json();
+  const { type, catId }=body;
+  const ok=NextResponse.json({ok:true});
+
+  if(type==="practiceComplete" || (type==="answer" && body.mode==="practice")) return ok;
+
   await connectDB();
-  let prog=await Progress.findOne({userId});
-  if(!prog) prog=await Progress.create({userId});
+  const write=(update)=>Progress.updateOne({userId},update,{upsert:true});
 
-  if(body.type==="answer"){
-    if(body.mode === "practice") return NextResponse.json({ok:true});
-    ensureDaily(prog);
-    const key= body.subIdx+"-"+body.num;
-    prog.stats.totalAnswered++;
-    if(body.correct){
-      prog.stats.totalCorrect++;
-      prog.stats.streak++;
-      if(prog.stats.streak>prog.stats.bestStreak) prog.stats.bestStreak=prog.stats.streak;
-      // daily test-mode correct counter per group (civil1 / civil2 / nontechnical)
-      try{
-        const cat=await Category.findOne({id: body.catId}).select("group").lean();
-        const grp=cat?.group || "civil1";
-        const dc={ ...prog.dailyTestCorrect };
-        if(!dc.counts || typeof dc.counts!=="object") dc.counts={};
-        const counts={ ...dc.counts };
-        counts[grp]=(counts[grp]||0)+1;
-        dc.counts=counts;
-        // keep date fresh (in case day flipped mid-session)
-        dc.date=todayIST();
-        prog.dailyTestCorrect=dc;
-        prog.markModified("dailyTestCorrect");
-      }catch{}
-    } else {
-      prog.stats.streak=0;
-      if(!prog.missCounts[body.catId]) prog.missCounts[body.catId]={};
-      // ensure plain object mutation triggers
-      const m={...prog.missCounts};
-      if(!m[body.catId]) m[body.catId]={};
-      m[body.catId][key]=(m[body.catId][key]||0)+1;
-      prog.missCounts=m;
-      prog.markModified("missCounts");
-    }
-    prog.markModified("stats");
-    await prog.save();
-    return NextResponse.json({ok:true});
+  if(type==="prefs"){
+    // Small cross-device preferences (Listen & Learn voice/speed).
+    if(!body.prefs || typeof body.prefs!=="object") return bad("Invalid prefs");
+    const entries=Object.entries(body.prefs).filter(([k])=>isKey(k)).map(([k,v])=>["prefs."+k,v]);
+    if(entries.length) await write({$set:Object.fromEntries(entries)});
+    return ok;
   }
 
-  if(body.type==="bookmark"){
-    const key= body.subIdx+"-"+body.num;
-    const m={...prog.bookmarks};
-    if(!m[body.catId]) m[body.catId]=[];
-    const idx=m[body.catId].indexOf(key);
-    if(idx===-1) m[body.catId].push(key); else m[body.catId].splice(idx,1);
-    prog.bookmarks=m;
-    prog.markModified("bookmarks");
-    await prog.save();
-    return NextResponse.json({ok:true});
+  if(["answer","bookmark","complete","checkpoint","checkpointDelete"].includes(type) && !isKey(catId)) return bad("Invalid subject");
+
+  if(type==="answer" || type==="bookmark"){
+    const key=body.subIdx+"-"+body.num;
+    if(!isKey(key)) return bad("Invalid question");
+    if(type==="bookmark") await write(toggleBookmark(catId,key));
+    else if(body.correct) await write(correctAnswer(await groupOf(catId)));
+    else await write({
+      $inc:{"stats.totalAnswered":1,[`missCounts.${catId}.${key}`]:1},
+      $set:{"stats.streak":0},
+    });
+    return ok;
   }
 
-  if(body.type==="complete"){
-    if(!prog.bestScores[body.catId]) prog.bestScores[body.catId]={};
+  if(type==="complete"){
+    const kind=String(body.kind);
+    if(!isKey(kind)) return bad("Invalid test");
     const pct=Math.round((body.score/body.total)*100);
-    const obj={...prog.bestScores};
-    // always record the most recent test result for this chapter, not just the best-ever score
-    obj[body.catId][body.kind]={correct:body.score,total:body.total,pct,date:Date.now()};
-    prog.bestScores=obj;
-
-    const ac={...prog.attemptCounts};
-    if(!ac[body.catId]) ac[body.catId]={};
-    ac[body.catId][body.kind]=(ac[body.catId][body.kind]||0)+1;
-    prog.attemptCounts=ac;
-
-    prog.stats.sessionsCompleted++;
-    prog.markModified("bestScores");
-    prog.markModified("attemptCounts");
-    prog.markModified("stats");
-    await prog.save();
-    return NextResponse.json({ok:true});
-  }
-
-  if(body.type==="practiceComplete"){
-    return NextResponse.json({ok:true});
+    await write({
+      // always record the most recent test result for this chapter, not just the best-ever score
+      $set:{[`bestScores.${catId}.${kind}`]:{correct:body.score,total:body.total,pct,date:Date.now()}},
+      $inc:{[`attemptCounts.${catId}.${kind}`]:1,"stats.sessionsCompleted":1},
+    });
+    return ok;
   }
 
   // Practice-mode checkpoint upsert. The client sends its own updatedAt; the
   // server refuses writes that are older than what is already stored, so a
   // delayed request can never roll progress back.
-  if(body.type==="checkpoint"){
+  if(type==="checkpoint"){
     const cp=body.checkpoint;
-    if(!cp || typeof body.catId!=="string" || !Array.isArray(cp.remaining)){
-      return NextResponse.json({error:"Invalid checkpoint"},{status:400});
-    }
-    const existing=prog.checkpoints?.[body.catId];
-    if(existing?.updatedAt && cp.updatedAt && Number(cp.updatedAt)<Number(existing.updatedAt)){
-      return NextResponse.json({ok:true, stale:true});
-    }
-    const m={ ...(prog.checkpoints||{}) };
-    m[body.catId]={ ...cp, updatedAt: Date.now(), completed:false };
-    prog.checkpoints=m;
-    prog.markModified("checkpoints");
-    await prog.save();
-    return NextResponse.json({ok:true});
+    if(!cp || !Array.isArray(cp.remaining)) return bad("Invalid checkpoint");
+    const path="checkpoints."+catId;
+    const update={$set:{[path]:{...cp,updatedAt:Date.now(),completed:false}}};
+    const sentAt=Number(cp.updatedAt);
+    if(!sentAt){ await write(update); return ok; }
+    const done=await Progress.updateOne({userId,[path+".updatedAt"]:{$not:{$gt:sentAt}}},update);
+    if(done.matchedCount) return ok;
+    if(await Progress.exists({userId})) return NextResponse.json({ok:true,stale:true});
+    await write(update);
+    return ok;
   }
 
-  if(body.type==="checkpointDelete"){
-    if(prog.checkpoints?.[body.catId]){
-      const m={ ...(prog.checkpoints||{}) };
-      delete m[body.catId];
-      prog.checkpoints=m;
-      prog.markModified("checkpoints");
-      await prog.save();
-    }
-    return NextResponse.json({ok:true});
+  if(type==="checkpointDelete"){
+    await Progress.updateOne({userId},{$unset:{["checkpoints."+catId]:""}});
+    return ok;
   }
 
-  // Small cross-device preferences (Listen & Learn voice/speed).
-  if(body.type==="prefs"){
-    if(!body.prefs || typeof body.prefs!=="object") return NextResponse.json({error:"Invalid prefs"},{status:400});
-    prog.prefs={ ...(prog.prefs||{}), ...body.prefs };
-    prog.markModified("prefs");
-    await prog.save();
-    return NextResponse.json({ok:true});
-  }
-
-  // generic merge for admin edits? fallback
-  return NextResponse.json({ progress: prog });
+  return NextResponse.json({progress:await Progress.findOne({userId}).lean()});
 }
