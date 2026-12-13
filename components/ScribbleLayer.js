@@ -93,8 +93,9 @@ export default function ScribbleLayer({ note, version, tool, writing, onChange }
     const onControl = (e) => !!e.target.closest?.("button, a");
     const point = (e) => {
       const r = page.getBoundingClientRect();
+      const k = r.width / page.clientWidth || 1; // below 1 while the page still grows into place
       // mice report a constant 0.5; some stylus drivers report 0
-      return { x: e.clientX - r.left - r.width / 2, y: e.clientY - r.top, w: e.pressure || 0.5 };
+      return { x: (e.clientX - r.left - r.width / 2) / k, y: (e.clientY - r.top) / k, w: e.pressure || 0.5 };
     };
     const remember = () => {
       const n = live.current.note;

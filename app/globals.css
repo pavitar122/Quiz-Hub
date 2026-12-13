@@ -145,7 +145,10 @@ img,svg{max-width:100%;}
 .text-link:hover,.link-btn:hover{text-decoration:underline;}
 
 /* Ambience: three soft lights behind everything. They only move when the
-   page says so (data-turn, data-glow on <body>), never by themselves. */
+   page says so (data-turn, data-glow on <body>), never by themselves.
+   The layer reaches 25% past every side of the screen. Keep it covered: move
+   it by less than 16%, never scale below 1, and never rotate it. A turned
+   rectangle swings its corner into view as a dark triangle. */
 body::before,body::after{content:"";position:fixed;inset:-25%;z-index:-1;pointer-events:none;}
 body::before{
   background:
@@ -154,9 +157,9 @@ body::before{
     radial-gradient(44% 32% at 34% 90%,color-mix(in srgb,var(--accent) calc(var(--amb)*.7),transparent),transparent);
   transition:transform 1.4s var(--ease);
 }
-body[data-turn="1"]::before{transform:rotate(16deg) scale(1.06);}
-body[data-turn="2"]::before{transform:rotate(30deg);}
-body[data-turn="3"]::before{transform:rotate(14deg) translateX(-4%);}
+body[data-turn="1"]::before{transform:translate(9%,6%) scale(1.1);}
+body[data-turn="2"]::before{transform:translate(-5%,10%) scale(1.2);}
+body[data-turn="3"]::before{transform:translate(-11%,-4%) scale(1.08);}
 body::after{background:radial-gradient(42% 38% at 50% 64%,var(--ok-soft),transparent);opacity:0;transition:opacity .8s;}
 body[data-glow="ok"]::after{opacity:1;transition-duration:.3s;}
 
@@ -392,6 +395,9 @@ a.row:active > .icon:last-child,button.row:active > .icon:last-child{transform:t
 .quiz-body > * + *{margin-top:28px;}
 :where(.quiz-body) > *{animation:slideIn .32s var(--ease) backwards;}
 :where(.quiz-body) > :nth-child(n+3){animation-delay:.06s;}
+/* after Next the old question leaves to the left, then the new one comes in
+   from the right; as long as LEAVE_MS in the quiz page */
+.quiz-body.leaving{opacity:0;transform:translateX(-28px);transition:opacity .14s ease-in,transform .14s ease-in;pointer-events:none;}
 .quiz-top{display:flex;align-items:center;gap:16px;}
 .quiz-top .quiz-meta{flex:1;min-width:0;}
 .quiz-meta{font-size:15px;color:var(--muted);}
@@ -480,8 +486,9 @@ a.row:active > .icon:last-child,button.row:active > .icon:last-child{transform:t
 .reel-scroller{flex:1;min-height:0;overflow-y:auto;scroll-snap-type:y mandatory;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:none;}
 .reel-scroller::-webkit-scrollbar,.reel-slide::-webkit-scrollbar{display:none;}
 .reel-slide{height:100%;overflow-y:auto;scroll-snap-align:start;scroll-snap-stop:always;scrollbar-width:none;}
-.reel-page{position:relative;min-height:100%;opacity:.2;transition:opacity .3s;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;}
-.reel-page.current{opacity:1;}
+/* the page you swipe to grows into place, the one you leave sinks back */
+.reel-page{position:relative;min-height:100%;opacity:.2;transform:scale(.94);transition:opacity .3s,transform .45s var(--ease);-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;}
+.reel-page.current{opacity:1;transform:none;}
 .reel-content{position:relative;max-width:800px;margin:0 auto;padding:20px var(--gutter) 40px;}
 .reel-content .question{margin-bottom:24px;font-size:36px;line-height:1.25;letter-spacing:-.03em;}
 .reel-content .question.long{font-size:24px;line-height:1.42;letter-spacing:-.015em;}

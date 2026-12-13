@@ -27,6 +27,7 @@ const loadListenMode = () => import("@/components/ListenMode");
 const ListenMode = dynamic(loadListenMode, { ssr: false, loading: () => <Loading /> });
 
 const LONG_QUESTION = 130; // characters; beyond this the type steps down
+const LEAVE_MS = 140; // how long the old question takes to leave; see .leaving in globals.css
 const letter = (i) => String.fromCharCode(65 + i);
 const itemKey = (item) => item.subIdx + "-" + item.q.num;
 
@@ -456,6 +457,20 @@ function QuizInner() {
     }
   };
 
+  // Next: the old question leaves first, then the new one comes in.
+  const [leaving, setLeaving] = useState(false);
+  const leaveTimer = useRef(null);
+  const goNext = () => {
+    if (leaveTimer.current) return; // a second tap must not skip a question
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { nextQuestion(); return; }
+    setLeaving(true);
+    leaveTimer.current = setTimeout(() => {
+      leaveTimer.current = null;
+      setLeaving(false);
+      if (quizRef.current === quiz) nextQuestion(); // not if another session began meanwhile
+    }, LEAVE_MS);
+  };
+
   const toggleBookmark = (activeItem) => {
     if (!activeItem) return;
     const key = activeItem.subIdx + "-" + activeItem.q.num;
@@ -530,7 +545,7 @@ function QuizInner() {
         if (pick !== undefined) { e.preventDefault(); selectOption(pick); }
       } else if (e.key === "Enter" || e.key === "ArrowRight") {
         e.preventDefault();
-        nextQuestion();
+        goNext();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -741,7 +756,7 @@ function QuizInner() {
       </header>
 
       {/* keyed, so every question slides in as a new page */}
-      <div className="quiz-body" key={screen}>
+      <div className={`quiz-body ${leaving ? "leaving" : ""}`} key={screen}>
         <div className="quiz-top">
         <p className="quiz-meta">
           {current.subName} · {isTest
@@ -780,7 +795,7 @@ function QuizInner() {
             </div>
           )}
         </div>
-        {quiz.answered && <button className="btn xl go" onClick={nextQuestion}>Next<IconArrowRight size={22} /></button>}
+        {quiz.answered && <button className="btn xl go" onClick={goNext}>Next<IconArrowRight size={22} /></button>}
         <p className="kbd-hint">{quiz.answered ? <><kbd>Enter</kbd> next</> : <><kbd>1</kbd>–<kbd>4</kbd> answer</>}</p>
       </div>
 
