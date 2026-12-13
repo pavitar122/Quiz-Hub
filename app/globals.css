@@ -482,14 +482,14 @@ a.row:active > .icon:last-child,button.row:active > .icon:last-child{transform:t
 /* thin line inside a tall hit area */
 .reel-jump{flex:1;padding:20px 0;cursor:pointer;touch-action:manipulation;}
 .reel-jump .bar{height:8px;}
-.reel > .notice{margin:0 24px 8px;}
+.reel > .notice{margin:8px 24px;}
 .reel-scroller{flex:1;min-height:0;overflow-y:auto;scroll-snap-type:y mandatory;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:none;}
 .reel-scroller::-webkit-scrollbar,.reel-slide::-webkit-scrollbar{display:none;}
 .reel-slide{height:100%;overflow-y:auto;scroll-snap-align:start;scroll-snap-stop:always;scrollbar-width:none;}
 /* the page you swipe to grows into place, the one you leave sinks back */
 .reel-page{position:relative;min-height:100%;opacity:.2;transform:scale(.94);transition:opacity .3s,transform .45s var(--ease);-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;}
 .reel-page.current{opacity:1;transform:none;}
-.reel-content{position:relative;max-width:800px;margin:0 auto;padding:20px var(--gutter) 40px;}
+.reel-content{position:relative;max-width:800px;margin:0 auto;padding:20px var(--gutter) calc(40px + var(--safe-bottom));}
 .reel-content .question{margin-bottom:24px;font-size:36px;line-height:1.25;letter-spacing:-.03em;}
 .reel-content .question.long{font-size:24px;line-height:1.42;letter-spacing:-.015em;}
 .reel-options{margin-bottom:28px;border-bottom:1px solid var(--line);}
@@ -507,9 +507,9 @@ a.row:active > .icon:last-child,button.row:active > .icon:last-child{transform:t
 .reel.writing .reel-page{touch-action:none;cursor:crosshair;background:radial-gradient(circle,var(--edge) 1px,transparent 1.6px) center top/26px 26px;}
 .scribble-canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;}
 
-/* everything you can press is in one bar */
-.dock{border-top:1px solid var(--glass-edge);background:var(--glass);}
-.dock > div{display:flex;align-items:center;gap:4px;max-width:848px;margin:0 auto;padding:12px 24px calc(12px + var(--safe-bottom));}
+/* everything you can press is in one bar, at the top: a palm rests on the lower screen */
+.dock{border:solid var(--glass-edge);border-width:1px 0;background:var(--glass);}
+.dock > div{display:flex;align-items:center;gap:4px;max-width:848px;margin:0 auto;padding:8px 24px;}
 .dock-tools{display:flex;align-items:center;gap:4px;}
 .dock button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:52px;height:60px;flex-shrink:0;padding:0 6px;border:0;border-radius:var(--r);background:none;font-size:13px;font-weight:600;line-height:1;transition:transform .3s var(--spring),color .2s,background-color .2s;}
 .dock button:active:not(:disabled){transform:scale(.88);background:var(--soft);transition-duration:.08s;}
@@ -540,7 +540,6 @@ a.row:active > .icon:last-child,button.row:active > .icon:last-child{transform:t
 .now i.here{animation:breathe 2s ease-in-out infinite;}
 .reel-end{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;padding:24px var(--gutter);text-align:center;}
 .reel-end .btn-row{justify-content:center;}
-.reel .toast{bottom:calc(112px + var(--safe-bottom));}
 
 /* ---------- 9. Messages, dialogs, loading ---------- */
 .notice{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;margin:0 0 16px;padding:10px 10px 10px 16px;min-height:52px;border-radius:var(--r);background:var(--danger-soft);color:var(--danger);font-size:15px;font-weight:600;}
@@ -760,7 +759,6 @@ a.row:active > .icon:last-child,button.row:active > .icon:last-child{transform:t
   .dock-tools{flex:1 1 100%;justify-content:space-between;gap:0;}
   .dock button,.dock button:has(span){min-width:44px;height:52px;}
   .dock .play{width:56px;height:56px;}
-  .reel .toast{bottom:calc(168px + var(--safe-bottom));}
   .form-grid{grid-template-columns:minmax(0,1fr);}
   .admin-top h1{font-size:28px;}
   .inline-form{flex-wrap:wrap;}
@@ -773,7 +771,8 @@ a.row:active > .icon:last-child,button.row:active > .icon:last-child{transform:t
 @media (max-width:420px){.hide-xs{display:none !important;}}
 /* short screens: a tablet on its side, or a phone held sideways */
 @media (max-height:800px) and (min-width:641px){
-  .quiz-body,.reel-content{padding-top:4px;padding-bottom:20px;}
+  .quiz-body{padding-top:4px;padding-bottom:20px;}
+  .reel-content{padding-top:12px;padding-bottom:calc(20px + var(--safe-bottom));}
   .quiz-body > * + *{margin-top:16px;}
   .quiz-head{min-height:calc(56px + var(--safe-top));}
   .question{margin-top:4px !important;font-size:26px;}
@@ -787,7 +786,7 @@ a.row:active > .icon:last-child,button.row:active > .icon:last-child{transform:t
 }
 @media (max-height:520px){
   .quiz-head{min-height:56px;}
-  .dock > div{flex-wrap:nowrap;padding-top:4px;padding-bottom:calc(4px + var(--safe-bottom));}
+  .dock > div{flex-wrap:nowrap;padding-top:4px;padding-bottom:4px;}
   .dock-tools{flex:none;}
   .dock button,.dock button:has(span),.dock .play{height:48px;}
   .dock .play{width:48px;}

@@ -171,39 +171,8 @@ export default function ReelFeed({ queue, lp, backHref, practiceHref, isBookmark
         <span>{pos} of {total}</span>
       </header>
 
-      {lp.error && (
-        <div className="notice" role="alert">
-          <span>{lp.error}</span>
-          <span className="btn-row">
-            <button className="btn" onClick={lp.retry}><IconReplay />Retry</button>
-            <button className="btn ghost" onClick={lp.skipSection}>Skip section</button>
-          </span>
-        </div>
-      )}
-
-      <div className="reel-scroller" ref={scrollerRef} onScroll={onScroll}>
-        {blanks.map((blank, i) => Math.abs(i - active) > 1 ? blank : (
-          <section key={i} className="reel-slide" aria-label={`Question ${i + 1} of ${total}`}>
-            <Slide
-              item={queue[i]} current={i === active}
-              phase={lp.isPlaying && lp.qIdx === i && i === active ? lp.phase : "idle"}
-              reveal={!!revealed[i]} onReveal={() => setRevealed((r) => ({ ...r, [i]: true }))}
-            >
-              <ScribbleLayer note={noteFor(i)} version={inkVersion} tool={tool} writing={writing} onChange={bumpInk} />
-            </Slide>
-          </section>
-        ))}
-        <section className="reel-slide reel-end" aria-label="End of set">
-          <h1>That&apos;s all {total} questions</h1>
-          <div className="btn-row">
-            <button className="btn" onClick={() => scrollToIndex(0, false)}><IconReplay />Start again</button>
-            <Link href={practiceHref} className="btn secondary">Practice these</Link>
-            <Link href={backHref} className="btn ghost">Back to subject</Link>
-          </div>
-        </section>
-      </div>
-
-      <footer className="dock">
+      {/* above the page, away from a hand that rests on the screen while writing */}
+      <div className="dock">
         <div>
           <button className={`play ${lp.isPlaying ? "on" : ""}`} onClick={lp.toggle} disabled={ended} aria-label={lp.isPlaying ? "Pause" : lp.status === "done" ? "Listen again" : "Play"}>
             {lp.isPlaying ? <IconPause size={26} /> : lp.status === "done" && !ended ? <IconReplay size={24} /> : <IconPlay size={26} />}
@@ -239,7 +208,39 @@ export default function ReelFeed({ queue, lp, backHref, practiceHref, isBookmark
             </div>
           ))}
         </div>
-      </footer>
+      </div>
+
+      {lp.error && (
+        <div className="notice" role="alert">
+          <span>{lp.error}</span>
+          <span className="btn-row">
+            <button className="btn" onClick={lp.retry}><IconReplay />Retry</button>
+            <button className="btn ghost" onClick={lp.skipSection}>Skip section</button>
+          </span>
+        </div>
+      )}
+
+      <div className="reel-scroller" ref={scrollerRef} onScroll={onScroll}>
+        {blanks.map((blank, i) => Math.abs(i - active) > 1 ? blank : (
+          <section key={i} className="reel-slide" aria-label={`Question ${i + 1} of ${total}`}>
+            <Slide
+              item={queue[i]} current={i === active}
+              phase={lp.isPlaying && lp.qIdx === i && i === active ? lp.phase : "idle"}
+              reveal={!!revealed[i]} onReveal={() => setRevealed((r) => ({ ...r, [i]: true }))}
+            >
+              <ScribbleLayer note={noteFor(i)} version={inkVersion} tool={tool} writing={writing} onChange={bumpInk} />
+            </Slide>
+          </section>
+        ))}
+        <section className="reel-slide reel-end" aria-label="End of set">
+          <h1>That&apos;s all {total} questions</h1>
+          <div className="btn-row">
+            <button className="btn" onClick={() => scrollToIndex(0, false)}><IconReplay />Start again</button>
+            <Link href={practiceHref} className="btn secondary">Practice these</Link>
+            <Link href={backHref} className="btn ghost">Back to subject</Link>
+          </div>
+        </section>
+      </div>
       {children}
     </div>,
     document.body
