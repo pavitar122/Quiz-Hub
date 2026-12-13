@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getUserFromCookies } from "@/lib/auth";
 import { connectDB } from "@/lib/db";
 import Progress from "@/models/Progress";
-import { Category } from "@/models/Category";
+import { getSubjectGroup } from "@/lib/questions";
 
 // Every write below is one atomic update on the learner's document. Loading
 // the document, changing it and saving it back took three trips to the
@@ -24,10 +24,9 @@ const groups=new Map(); // catId -> { group, at }
 async function groupOf(catId){
   const hit=groups.get(catId);
   if(hit && Date.now()-hit.at<GROUP_TTL) return hit.group;
-  const cat=await Category.findOne({id:catId}).select("group").lean();
-  const group=cat?.group || "civil1";
-  if(cat) groups.set(catId,{group,at:Date.now()});
-  return group;
+  const group=await getSubjectGroup(catId);
+  if(group) groups.set(catId,{group,at:Date.now()});
+  return group || "civil1";
 }
 
 function correctAnswer(group){

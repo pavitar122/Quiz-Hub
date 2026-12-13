@@ -10,6 +10,9 @@ import {
   IconCheck, IconX, IconEdit, IconCopy, IconTrash, IconChevron,
 } from "@/components/Icons";
 
+// How many problems of one subject are listed before "and 12 more".
+const PROBLEMS_SHOWN = 6;
+
 const EMPTY_FORM = {
   text: "",
   options: ["", "", "", ""],
@@ -23,6 +26,8 @@ const GROUP_LABELS = {
 };
 const GROUP_ORDER = ["civil1", "civil2", "nontechnical"];
 const PAGE_SIZE = 12;
+
+const answerLetter = (q) => (q.correct < 0 ? "?" : String.fromCharCode(65 + q.correct));
 
 function timeAgo(dateStr) {
   if (!dateStr) return "recently";
@@ -45,6 +50,7 @@ export default function AdminPage() {
   const [catsLoaded, setCatsLoaded] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
   const [editCat, setEditCat] = useState(null);
+  const [editProblems, setEditProblems] = useState([]); // what is wrong with editCat, in words
   const [sidebarSearch, setSidebarSearch] = useState("");
   const [dailyGoal, setDailyGoal] = useState(null); // saved value
   const [goalInput, setGoalInput] = useState("");
@@ -277,7 +283,7 @@ export default function AdminPage() {
   // The sidebar only needs metadata; full question bodies load when a subject
   // is selected.
   const refreshCats = () =>
-    fetch("/api/questions?meta=1", { cache: "no-store" })
+    fetch("/api/questions?meta=1&edit=1", { cache: "no-store" })
       .then((r) => r.json())
       .then((d) => {
         setCats(d.categories || []);
@@ -368,6 +374,16 @@ export default function AdminPage() {
     }
   };
 
+  // ?edit=1 also returns unfinished questions and the list of what is wrong.
+  const fetchSubject = async (id) => {
+    const d = await fetch(`/api/questions?id=${encodeURIComponent(id)}&edit=1`, {
+      cache: "no-store",
+    }).then((r) => r.json());
+    setEditCat(d.category);
+    setEditProblems(d.problems || []);
+    return d;
+  };
+
   const loadCat = async (id) => {
     setSelectedId(id);
     setActiveTab("content");
@@ -381,10 +397,7 @@ export default function AdminPage() {
     setNewChapterOpen(false);
     setSidebarOpen(false);
     localStorage.setItem("qh-admin-last-subject", id);
-    const d = await fetch(`/api/questions?id=${id}`, {
-      cache: "no-store",
-    }).then((r) => r.json());
-    setEditCat(d.category);
+    const d = await fetchSubject(id);
     const meta = {
       title: d.category?.title || "",
       description: d.category?.description || "",
@@ -395,12 +408,7 @@ export default function AdminPage() {
   };
 
   // like loadCat but keeps chapter/page/search state, for smooth in-place edits
-  const loadCatQuiet = async (id) => {
-    const d = await fetch(`/api/questions?id=${id}`, {
-      cache: "no-store",
-    }).then((r) => r.json());
-    setEditCat(d.category);
-  };
+  const loadCatQuiet = (id) => fetchSubject(id);
 
   const toggleGroup = (g) =>
     setCollapsedGroups((s) => {
@@ -479,25 +487,22 @@ export default function AdminPage() {
     initialFormRef.current = EMPTY_FORM;
     setQModal({ mode: "add", subIdx });
   };
+  // A question added by hand can have too few options to show in the form.
+  const toForm = (q) => ({
+    text: q.text,
+    options: q.options.length >= 2 ? q.options.slice() : [...q.options, "", "", "", ""].slice(0, 4),
+    correct: Math.max(0, q.correct),
+    expl: q.expl,
+  });
   const openEditModal = (subIdx, q) => {
-    const snapshot = {
-      text: q.text,
-      options: q.options.slice(),
-      correct: q.correct,
-      expl: q.expl,
-    };
+    const snapshot = toForm(q);
     setForm(snapshot);
     setFormErrors({});
     initialFormRef.current = snapshot;
     setQModal({ mode: "edit", subIdx, num: q.num });
   };
   const openDuplicateModal = (subIdx, q) => {
-    const snapshot = {
-      text: q.text,
-      options: q.options.slice(),
-      correct: q.correct,
-      expl: q.expl,
-    };
+    const snapshot = toForm(q);
     setForm(snapshot);
     setFormErrors({});
     // Deliberately does not match `form`'s initial snapshot: a duplicate is
@@ -555,7 +560,7 @@ export default function AdminPage() {
       setFormErrors(errors);
       flash(
         "err",
-        "Fill in the question, all four options, and an explanation.",
+        "Fill in the question, every option, and an explanation.",
       );
       return;
     }
@@ -594,7 +599,7 @@ export default function AdminPage() {
         const idx = sc.questions.findIndex((q) => q.num === qModal.num);
         if (idx !== -1) sc.questions[idx] = { ...payload, num: qModal.num };
       } else {
-        sc.questions.push({ ...payload, num: sc.questions.length + 1 });
+        sc.questions.push({ ...payload, num: Math.max(0, ...sc.questions.map((q) => q.num)) + 1 });
       }
     });
 
@@ -637,7 +642,7 @@ export default function AdminPage() {
     if (!editCat) return;
     const q = editCat.subcats[subIdx]?.questions.find((qq) => qq.num === num);
     if (!q) return;
-    const next = (q.correct + 1) % 4;
+    const next = (q.correct + 1) % (q.options.length || 1);
     patchEditCat((nxt) => {
       const qq = nxt.subcats[subIdx].questions.find((x) => x.num === num);
       if (qq) qq.correct = next;
@@ -748,7 +753,7 @@ export default function AdminPage() {
       refreshDashStats();
     } else if (confirmState.kind === "subject") {
       const { ok, json: j } = await apiRequest(
-        `/api/questions?id=${editCat.id}`,
+        `/api/questions?id=${encodeURIComponent(editCat.id)}`,
         { method: "DELETE" },
       );
       if (!ok) {
@@ -1153,6 +1158,19 @@ export default function AdminPage() {
               <div><dt>Apps covered</dt><dd>{overview.totalGroups}</dd></div>
             )}
           </dl>
+          {cats.some((c) => c.problems) && (
+            <section className="panel">
+              <h2>Needs fixing</h2>
+              <div>
+                {cats.filter((c) => c.problems).map((c) => (
+                  <button key={c.id} className="row" onClick={() => goToSubjects(c.id)}>
+                    <span className="row-main"><b>{c.title}</b><small>{c.problems.join(" · ")}</small></span>
+                    <IconArrowRight />
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
           <div className="dash">
             <div>
               <section className="panel">
@@ -1426,6 +1444,17 @@ export default function AdminPage() {
                   </div>
                 </div>
 
+                {editProblems.length > 0 && (
+                  <section className="panel">
+                    <h2>Needs fixing</h2>
+                    <p className="muted small-text">The app still works. Questions listed here stay hidden from learners until they are complete.</p>
+                    <ul>
+                      {editProblems.slice(0, PROBLEMS_SHOWN).map((p) => <li key={p}>{p}</li>)}
+                    </ul>
+                    {editProblems.length > PROBLEMS_SHOWN && <p className="muted small-text">and {editProblems.length - PROBLEMS_SHOWN} more</p>}
+                  </section>
+                )}
+
                 <div className="seg" style={{ "--n": 2, "--at": activeTab === "settings" ? 1 : 0 }}>
                   <button className={activeTab === "content" ? "on" : ""} aria-pressed={activeTab === "content"} onClick={() => guardedNav(() => setActiveTab("content"))}>Questions</button>
                   <button className={activeTab === "settings" ? "on" : ""} aria-pressed={activeTab === "settings"} onClick={() => setActiveTab("settings")}>
@@ -1532,8 +1561,8 @@ export default function AdminPage() {
                                     {activeChapterIdx === null && <small>{editCat.subcats[q.subIdx].name}</small>}
                                   </td>
                                   <td onClick={(e) => e.stopPropagation()}>
-                                    <button className="answer-btn" title="Tap to change the correct answer" aria-label={`Correct answer for question ${q.num} is ${String.fromCharCode(65 + q.correct)}. Tap to change`} onClick={() => cycleAnswer(q.subIdx, q.num)}>
-                                      {String.fromCharCode(65 + q.correct)}
+                                    <button className="answer-btn" title="Tap to change the correct answer" aria-label={`Correct answer for question ${q.num} is ${answerLetter(q)}. Tap to change`} onClick={() => cycleAnswer(q.subIdx, q.num)}>
+                                      {answerLetter(q)}
                                     </button>
                                   </td>
                                   <td className="tight" onClick={(e) => e.stopPropagation()}>
@@ -1708,7 +1737,7 @@ function QuestionModal({
   // Reorder an option (up/down); the correct-answer index follows the swap.
   const moveOption = (i, dir) => {
     const j = i + dir;
-    if (j < 0 || j > 3) return;
+    if (j < 0 || j >= form.options.length) return;
     const options = [...form.options];
     [options[i], options[j]] = [options[j], options[i]];
     let correct = parseInt(form.correct) || 0;
@@ -1765,7 +1794,7 @@ function QuestionModal({
             </div>
             <div>
               <span className="label">Options — select the correct one, use the arrows to reorder</span>
-              {[0, 1, 2, 3].map((i) => {
+              {form.options.map((_, i) => {
                 const letter = String.fromCharCode(65 + i);
                 return (
                   <div key={i} className={`edit-option ${parseInt(form.correct) === i ? "on" : ""}`}>
@@ -1786,7 +1815,7 @@ function QuestionModal({
                       }}
                     />
                     <button type="button" className="icon-btn" title="Move option up" aria-label={`Move option ${letter} up`} disabled={i === 0} onClick={() => moveOption(i, -1)}><IconArrowUp /></button>
-                    <button type="button" className="icon-btn" title="Move option down" aria-label={`Move option ${letter} down`} disabled={i === 3} onClick={() => moveOption(i, 1)}><IconArrowDown /></button>
+                    <button type="button" className="icon-btn" title="Move option down" aria-label={`Move option ${letter} down`} disabled={i === form.options.length - 1} onClick={() => moveOption(i, 1)}><IconArrowDown /></button>
                   </div>
                 );
               })}

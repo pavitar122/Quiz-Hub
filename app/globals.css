@@ -601,7 +601,7 @@ a.row:active > .icon:last-child,button.row:active > .icon:last-child{transform:t
 .admin-stats{grid-template-columns:repeat(3,minmax(0,1fr));margin:0 0 20px;padding:20px 24px;}
 .panel{padding:22px 24px;}
 .panel > * + *{margin-top:14px;}
-.panel + .panel,.seg + .panel{margin-top:20px;}
+.panel + .panel,.seg + .panel,.panel + .seg,.panel + .dash{margin-top:20px;}
 .panel .row{width:calc(100% + 32px);margin:0 -16px;}
 .dash{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start;}
 .dist{display:grid;gap:16px;}

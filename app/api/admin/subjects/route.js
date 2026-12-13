@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { verifyToken, COOKIE_NAME } from "@/lib/auth";
 import { getCategoryById, saveCategory, deleteCategory } from "@/lib/questions";
+import { knownGroup, slugify } from "@/lib/subject-rules.mjs";
 
 // Never let this route (or its responses) be cached — every save here needs
 // to be visible on the very next read.
@@ -13,10 +14,6 @@ function isAdmin(){
   if(!token) return false;
   const p=verifyToken(token);
   return p && p.role==="admin";
-}
-
-function slugify(s){
-  return (s||"").toString().toLowerCase().trim().replace(/[^a-z0-9]+/g,"-").replace(/(^-+|-+$)/g,"")||"subject";
 }
 
 export async function GET(req){
@@ -61,7 +58,7 @@ export async function POST(req){
       const id=slugify(body.title);
       const existing=await getCategoryById(id);
       if(existing) return NextResponse.json({error:"Subject id already exists"},{status:400});
-      const cat={id, title:body.title, description: body.description||"", group: body.group||"civil1", subcats:[{name:"General", questions:[]}]};
+      const cat={id, title:body.title, description: body.description||"", group: knownGroup(body.group), subcats:[{name:"General", questions:[]}]};
       await saveCategory(cat);
       return NextResponse.json({category: cat});
     }
@@ -138,7 +135,7 @@ export async function PUT(req){
       if(!cat) return NextResponse.json({error:"Not found"},{status:404});
       if(body.title) cat.title=body.title;
       if(body.description!==undefined) cat.description=body.description;
-      if(body.group) cat.group=body.group;
+      if(body.group) cat.group=knownGroup(body.group);
       await saveCategory(cat);
       return NextResponse.json({ok:true});
     }

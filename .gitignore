@@ -6,3 +6,4 @@ out
 .DS_Store
 registry.json
 .tts-cache/
+backups/

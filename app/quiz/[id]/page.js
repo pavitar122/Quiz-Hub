@@ -373,6 +373,13 @@ function QuizInner() {
     scheduleCheckpointSave();
   };
 
+  // Keeps the page's copy of the misses up to date, so "Practice misses" on the
+  // result screen knows about the test that just ended (for guests too).
+  const rememberMiss = (key) => setProgress((p) => {
+    const misses = p?.missCounts?.[id] || {};
+    return { ...p, missCounts: { ...p?.missCounts, [id]: { ...misses, [key]: (misses[key] || 0) + 1 } } };
+  });
+
   const selectOption = (choiceIdx) => {
     if (!quiz || quiz.answered) return;
     const item = current;
@@ -380,7 +387,7 @@ function QuizInner() {
     const updated = { ...quiz, answered: true, selected: choiceIdx };
     if (quiz.mode === "test") {
       if (correct) updated.score++;
-      else updated.missed.push({ item, selected: choiceIdx });
+      else { updated.missed.push({ item, selected: choiceIdx }); rememberMiss(itemKey(item)); }
     } else {
       updated.attempts++;
       const groupTotal = (quiz.groupTotal || 0) + 1;

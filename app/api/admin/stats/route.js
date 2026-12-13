@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { verifyToken, COOKIE_NAME } from "@/lib/auth";
 import { connectDB } from "@/lib/db";
-import { Category } from "@/models/Category";
+import { loadRecentSubjects } from "@/lib/questions";
 import User from "@/models/User";
 import Progress from "@/models/Progress";
 
@@ -27,7 +27,7 @@ export async function GET() {
     await connectDB();
     const [totalUsers, recentSubjects, activeUsers] = await Promise.all([
       User.countDocuments({}),
-      Category.find({}).sort({ updatedAt: -1 }).limit(5).select("id title group updatedAt").lean(),
+      loadRecentSubjects(5),
       Progress.countDocuments({ updatedAt: { $gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) } }),
     ]);
     return NextResponse.json(

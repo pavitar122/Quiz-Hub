@@ -1,6 +1,6 @@
 # Civil Engineering Quiz Hub — Next.js Edition
 
-Converted from the original static HTML quiz app to a full-stack **Next.js 14 (App Router)** application with **MongoDB** backend, authentication, cloud progress sync, and an Admin panel. Questions, users, and progress are all stored in MongoDB (see "How Questions Are Stored" below — this replaced the earlier JSON-file-on-disk approach).
+Converted from the original static HTML quiz app to a full-stack **Next.js 14 (App Router)** application with **MongoDB** backend, authentication, cloud progress sync, and an Admin panel. Questions, users, and progress are all stored in MongoDB (see "Add a Subject from MongoDB Compass" below — this replaced the earlier JSON-file-on-disk approach).
 
 UI: Design System v5 "Calm list, on glass" (`app/globals.css`) — plain lists on see-through panels over soft theme colors, light/dark themes, short touch animations, chapters that turn greener with every finished test, and layouts made for a tablet first (portrait and landscape), then phone and laptop. Logo glyph: Lucide "graduation-cap" (ISC) — see `public/brand/CREDITS.md`.
 
@@ -8,7 +8,7 @@ UI: Design System v5 "Calm list, on glass" (`app/globals.css`) — plain lists o
 - Next.js 14 + React 18 (App Router, client + server components)
 - MongoDB + Mongoose
 - JWT (httpOnly cookie) + bcryptjs for auth
-- MongoDB `Category` collection for questions (see `lib/questions.js`) — an earlier fs/JSON approach was fully replaced by this
+- A MongoDB collection for each of the three categories (see "Add a Subject from MongoDB Compass")
 - Font self-hosted via `next/font` (Plus Jakarta Sans)
 
 ## Folder Structure
@@ -33,7 +33,9 @@ quiz-app/
 │   ├── db.js                   Mongoose connect (cached)
 │   ├── api-client.js           Browser requests shared by pages (subjects, settings, progress queue)
 │   ├── auth.js                 JWT sign/verify + cookie helpers
-│   └── questions.js            loadAllCategories(), getCategoryById(), saveCategory(), deleteCategory() — all backed by the Mongo `Category` model
+│   ├── questions.js            Reads and saves subjects in the three collections
+│   └── subject-rules.mjs       What a correct subject looks like; safe defaults; rules for MongoDB
+├── scripts/db.mjs              npm run db:check, db:backup, db:setup
 ├── models/
 │   ├── User.js                 {name,email,passwordHash,role}
 │   └── Progress.js             {userId, bestScores, bookmarks, missCounts, mastery, stats, hiddenCategories}
@@ -68,6 +70,8 @@ ADMIN_EMAILS=admin@example.com,another@admin.com
 - `ADMIN_EMAILS`: comma-separated list. Signup with a listed email gets `role=admin` immediately. An **existing** account with a listed email is also auto-promoted the next time it logs in (see `app/api/auth/login/route.js`) — so updating `ADMIN_EMAILS` and logging back in is enough; no manual DB edit required.
 - To promote an existing user manually instead: `db.users.updateOne({email:"you@example.com"},{$set:{role:"admin"}})` in Mongo shell.
 
+For a new, empty database, run `npm run db:setup -- --apply` once.
+
 ### 3. Dev
 ```bash
 npm run dev
@@ -80,40 +84,62 @@ npm run build
 npm start
 ```
 
-## How Questions Are Stored (MongoDB)
+## Add a Subject from MongoDB Compass
 
-Questions live in the MongoDB `categories` collection (`models/Category.js`), read and written via `lib/questions.js` (`loadAllCategories`, `getCategoryById`, `saveCategory`, `deleteCategory`). There is **no `data/` folder and no filesystem storage** in the current codebase — that was an earlier design described in older docs, since replaced. This matters for deployment too: because there's no filesystem write involved, admin CRUD works fine on read-only/serverless filesystems (e.g. Vercel).
+Each category is a **collection**, and each subject is **one document** in it. Where you add a subject decides its tab in the app:
 
-A brand-new database has an empty `categories` collection, so the homepage will correctly show **zero subjects** until an admin adds at least one — either via **Admin → New Subject** or **Admin → Mass Import** (see the JSON structure below).
+| Collection in Compass | Tab in the app |
+|---|---|
+| `civil_engineering_1` | Civil Engineering 1 |
+| `civil_engineering_2` | Civil Engineering 2 |
+| `non_technical` | Non-Technical / General Studies |
 
-**Groups** (`Category.group` field): `civil1`, `civil2`, `nontechnical` — see `GROUP_META` in `lib/questions.js`.
+### Steps
 
-## JSON Structure for Questions — Use This to Convert / Import
+1. Open Compass and connect to your database.
+2. On the left, open the database `quizhub`, then the collection of the category you want.
+3. Press **Add data**, then **Insert document**.
+4. Delete everything in the box and paste the sample below.
+5. Change `id`, `title` and the questions to your own.
+6. Press **Insert**.
+7. Wait one minute, then refresh the app twice. The subject is in its tab, ready for Test, Practice and Listen.
 
-Every subject file **must** follow this exact shape. Use it to convert PDFs or other sources via AI / script before importing. The Admin Mass Import validates this shape and reports errors field-by-field.
+### Sample subject (copy all of it)
 
 ```json
 {
-  "id": "cpm",
-  "title": "Construction Planning & Management",
-  "description": "Bar charts, CPM, PERT, cost optimization...",
-  "group": "civil1",
-  "icon": "📊",
+  "id": "soil-testing",
+  "title": "Soil Testing",
+  "description": "Field and laboratory tests on soil.",
   "subcats": [
     {
-      "name": "Introduction to Bar Chart",
+      "name": "Field Tests",
       "questions": [
         {
           "num": 1,
-          "text": "In a bar chart the vertical axis represents",
-          "options": [
-            "Time",
-            "Types of activities",
-            "No. of laborers",
-            "Various activities of the project"
-          ],
-          "correct": 3,
-          "expl": "In a Gantt/bar chart, activities are listed on the vertical axis while time is horizontal."
+          "text": "The standard penetration test is done with a",
+          "options": ["Split spoon sampler", "Shelby tube", "Core cutter", "Sand bottle"],
+          "correct": 0,
+          "expl": "The number of blows needed to drive a split spoon sampler 300 mm is the N value."
+        },
+        {
+          "num": 2,
+          "text": "The sand replacement method measures the",
+          "options": ["Water content", "Liquid limit", "Field density", "Permeability"],
+          "correct": 2,
+          "expl": "The volume of the hole is found from the sand that fills it, which gives the density in the field."
+        }
+      ]
+    },
+    {
+      "name": "Laboratory Tests",
+      "questions": [
+        {
+          "num": 1,
+          "text": "Casagrande's apparatus is used to find the",
+          "options": ["Plastic limit", "Liquid limit", "Shrinkage limit", "Specific gravity"],
+          "correct": 1,
+          "expl": "The liquid limit is the water content at which the groove closes in 25 blows."
         }
       ]
     }
@@ -121,43 +147,59 @@ Every subject file **must** follow this exact shape. Use it to convert PDFs or o
 }
 ```
 
-### Field Rules (validated on import)
-- `id` (string, required, slug): unique across all subjects. On import, if duplicate, `-2`, `-3` suffix is auto-added. Use lowercase, hyphen/underscore only: `^[a-z0-9-_]+$` recommended. Example: `highway-engineering`, `rcc-complete`, `punjab-gk`.
-- `title` (string, required): display name. Example: `"Highway Engineering"`.
-- `description` (string, optional): one-line blurb shown on cards.
-- `group` (string, optional): one of `civil1`, `civil2`, `nontechnical`. If missing, group is inferred from target folder selected during import, or from folder on disk.
-- `icon` (string, optional): single emoji shown on card. Example: `🏗️`. Defaults to `📄` if missing; admin `icon_map` in `lib/questions.js` provides defaults for known ids.
-- `subcats` (array, required, non-empty): subtopics.
-  - `subcats[].name` (string, required): subtopic name, uppercase shown in UI.
-  - `subcats[].questions` (array, required, non-empty):
-    - `num` (number, required): stable question number within subject (used for bookmark keys `subIdx-num`). Must be unique within file; auto-assigned if missing (sequential).
-    - `text` (string, required): question stem.
-    - `options` (array, required, exactly 4 strings): `["A","B","C","D"]`.
-    - `correct` (number, required): index `0..3` of correct option.
-    - `expl` (string, required): explanation shown after answering. Keep concise.
+### What each field means
 
-### Minimal Valid Example (copy-paste for conversion)
-```json
-{
-  "id": "my-new-subject",
-  "title": "My New Subject",
-  "description": "Objective questions for practice.",
-  "group": "civil1",
-  "subcats": [
-    {
-      "name": "Basics",
-      "questions": [
-        { "num": 1, "text": "What is 2+2?", "options": ["3","4","5","6"], "correct": 1, "expl": "2+2=4." }
-      ]
-    }
-  ]
-}
+| Field | Needed | What to write |
+|---|---|---|
+| `id` | yes | A short name no other subject uses, in any of the three collections. Small letters, numbers and dashes: `soil-testing` |
+| `title` | yes | The name shown in the app |
+| `description` | no | One line shown under the title |
+| `subcats` | yes | The chapters. Each has a `name` and its `questions` |
+| `num` | no | 1, 2, 3 and so on, each number once in a chapter |
+| `text` | yes | The question |
+| `options` | yes | The answers, normally 4 (2 to 6 work) |
+| `correct` | yes | Which option is right, **counted from 0**: 0 = A, 1 = B, 2 = C, 3 = D. No quotes |
+| `expl` | no | The explanation shown after answering |
+
+Do not change the `id` of a subject, the order of its chapters or the `num` of a question once people have used them. Saved progress points at these three. Adding new chapters and questions at the end is always safe.
+
+To move a subject to another category, open it in **Admin → Subjects → Settings** and choose the other one.
+
+### If something is wrong
+
+Compass refuses a subject with a missing or wrong field and shows a red message. Nothing is saved until it is right.
+
+- **Document failed validation**: press **View error details**. The lines `propertyName` and `description` say which field is wrong and what belongs there. After `missingProperties` you see the names of fields that are not there.
+- **Duplicate key**: the `id` is already used in this collection. Give the subject a new one.
+
+If a mistake gets through, the app still works. A question without text, options or a right answer is hidden from learners until it is complete. **Admin → Dashboard → Needs fixing** lists such subjects; open one to see each problem. `npm run db:check` prints the same list and reads only.
+
+### Setting up the three collections
+
+This is needed once for every database. It makes the collections with their rules, and copies the subjects of the old collection `categories` into them.
+
+```bash
+npm run db:setup               # shows what would happen, changes nothing
+npm run db:setup -- --apply    # makes a backup, then does it
 ```
 
+It can be run again at any time: a subject that was copied before is never overwritten. The old collection stays as it is, and the app no longer reads it. When everything works you can delete it in Compass.
+
+### Backup
+
+`npm run db:backup` saves all subjects in `backups/` (not uploaded to Git), a file for each collection. To bring a subject back, delete the broken document in Compass, then use **Add data → Import JSON or CSV file** with the file of that collection. Subjects that are still there are left alone; Compass lists them as "duplicate key" errors, which is fine here.
+
+## How Questions Are Stored
+
+Subjects live in three MongoDB collections, one for each category (`models/Category.js`). `lib/questions.js` reads and saves them; `lib/subject-rules.mjs` is the one place that says what a correct subject looks like. The app, the import, the scripts and the database rules all use it. There is no `data/` folder, so the admin page also works on hosts with a read-only disk, such as Vercel.
+
+A new database has no subjects, so Home is empty until you add one in Compass, with **Admin → New subject**, or by importing a JSON file in the admin page. The file has the same shape as the sample above.
+
 ### Import Tips
+- If the `id` is already used, the import adds `-2`, `-3` and so on. The category is the one you choose in the import form.
 - To convert legacy `window.QUIZ_CATEGORY_X = {...};` files: strip the `window.` wrapper and keep the object literal; or export as plain JSON above.
 - You can import a file containing `window.QUIZ_CATEGORY_... = {...}` — the importer strips the wrapper automatically.
-- After mass import, the subject appears instantly on Home (no restart) — it's written straight to MongoDB via `saveCategory()` in `lib/questions.js`, and `/api/questions` is marked `force-dynamic` so it's never served stale.
+- After an import the subject is in the admin page at once. Home can show the old list for up to a minute, because browsers keep it that long.
 
 ## Auth & Progress (MongoDB)
 
@@ -177,13 +219,13 @@ All progress is per-user, stored in `Progress` collection (one doc per user). UI
 ## Admin Panel (`/admin`)
 
 - Guarded: only `role=admin` can access (redirects otherwise). Check `lib/auth.js`.
-- **Create Subject**: prompt for title → creates `data/<group>/<slug>.json` with one empty subtopic `General`.
+- **Create Subject**: title, description and category. A title that is already used gets its own id (`surveying-2`), so nothing is replaced.
 - **Question CRUD** per selected subject:
   - Add: pick subtopic, fill text/4 options/correct/expl → `POST /api/admin/subjects {action:"addQuestion"}`.
   - Edit: loads question into form, Save Edit → `POST {action:"editQuestion"}`.
   - Delete: `DELETE /api/admin/subjects {catId, subIdx, num}`.
-  - Delete Subject: `DELETE /api/admin/subjects?id=<id>` removes the JSON file.
-- **Mass Import JSON**: choose target group, pick `.json`/`.js`/`.txt` file, click Mass Import → `POST /api/admin/import`. File is parsed, validated (same rules as above), id de-duplicated, then saved as new JSON under the chosen group's folder. Example error: `Q3 in "Basics" needs 4 options`.
+  - Delete Subject: `DELETE /api/admin/subjects?id=<id>` removes the subject from the database.
+- **Mass Import JSON**: choose target group, pick `.json`/`.js`/`.txt` file, click Mass Import → `POST /api/admin/import`. The file is checked with the rules above, then saved as a new subject in the chosen category. Example error: `Q3 in "Basics" needs a list of 2 to 6 "options"`.
 
 ## Quiz Engine
 
@@ -265,10 +307,10 @@ Checked `js/app.js`, `index.html`, `data/*.js` and `css/styles.css`:
 - `npm run dev` — dev server (requires `MONGODB_URI`); compiles pages as you open them, so it is much slower than the real app
 - `npm run build` — production build (will warn if `MONGODB_URI` not set, but build still succeeds for pages that don't need DB at build time)
 - `npm start` — production start
+- `npm run db:check`, `db:backup`, `db:setup` — look after the subjects in the database (see "Add a Subject from MongoDB Compass")
 
 ## Deployment Notes
 
 - Set `MONGODB_URI` to Atlas in production env.
 - Set `JWT_SECRET` to a long random value (32+ chars) — same across all instances.
-- Ensure `data/` folder is writable by the Node process in production (for admin writes). On serverless (Vercel), filesystem is read-only — move admin writes to MongoDB or S3 instead; current implementation assumes a persistent filesystem (VM, Docker, or `next start` on a writable disk).
-- For Vercel: either disable admin writes or replace `lib/questions.js` file writes with a DB collection for questions.
+- Subjects, users and progress are all in MongoDB, so no writable disk is needed.

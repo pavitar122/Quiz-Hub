@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { verifyToken, COOKIE_NAME } from "@/lib/auth";
 import { getCategoryById, saveCategory } from "@/lib/questions";
+import { questionProblem } from "@/lib/subject-rules.mjs";
 
 // Targeted question mutations for the admin panel.
 // Editing one question no longer sends (or re-saves) the entire subject
@@ -21,18 +22,12 @@ function reindex(subcat) {
 }
 
 function validateQuestion(question) {
-  if (!question || typeof question !== "object") return "Invalid question payload.";
-  if (!Array.isArray(question.options) || question.options.length !== 4) {
-    return "A question needs exactly four options.";
-  }
-  if (!question.text || !String(question.text).trim()) return "Question text can't be empty.";
-  const opts = question.options.map(o => String(o ?? "").trim());
-  if (opts.some(o => !o)) return "All four options need text.";
-  if (new Set(opts.map(o => o.toLowerCase())).size !== opts.length) {
+  const problem = questionProblem(question);
+  if (problem) return `The question ${problem}.`;
+  const opts = question.options.map(o => String(o).trim().toLowerCase());
+  if (new Set(opts).size !== opts.length) {
     return "Two options are identical — check the options before saving.";
   }
-  const correct = Number(question.correct);
-  if (!Number.isInteger(correct) || correct < 0 || correct > 3) return "Pick a correct option (A–D).";
   if (!question.expl || !String(question.expl).trim()) return "An explanation is required.";
   return null;
 }
@@ -61,7 +56,7 @@ export async function POST(req) {
       expl: String(body.question.expl).trim(),
     };
     if (action === "add") {
-      clean.num = subcat.questions.length + 1;
+      clean.num = Math.max(0, ...subcat.questions.map(q => q.num)) + 1;
       subcat.questions.push(clean);
       await saveCategory(category);
       return NextResponse.json({ ok: true, question: clean });
@@ -107,11 +102,11 @@ export async function POST(req) {
 
   if (action === "setAnswer") {
     const correct = Number(body.correct);
-    if (!Number.isInteger(correct) || correct < 0 || correct > 3) {
-      return NextResponse.json({ error: "Pick a valid option (A–D)." }, { status: 400 });
-    }
     const q = subcat.questions.find(qq => qq.num === Number(body.num));
     if (!q) return NextResponse.json({ error: "Question no longer exists." }, { status: 409 });
+    if (!Number.isInteger(correct) || correct < 0 || correct >= q.options.length) {
+      return NextResponse.json({ error: "Pick one of the options." }, { status: 400 });
+    }
     q.correct = correct;
     await saveCategory(category);
     return NextResponse.json({ ok: true, correct });

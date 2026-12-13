@@ -6,7 +6,10 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "db:check": "node scripts/db.mjs check",
+    "db:backup": "node scripts/db.mjs backup",
+    "db:setup": "node scripts/db.mjs setup"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
