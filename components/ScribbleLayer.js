@@ -1,14 +1,14 @@
 "use client";
 import { useEffect, useRef } from "react";
 
-// Temporary handwriting on top of a question.
+// Handwriting on top of a question.
 //
 // A stylus writes straight away while fingers keep scrolling. With write mode
 // on, the page holds still and a finger or mouse can draw too — unless a
 // stylus has been seen, in which case touches are treated as a resting palm.
 //
 // Ink is kept as strokes (not pixels) in `note`, owned by the feed, so it
-// survives rotation and swiping away and back. Nothing is saved to disk.
+// survives rotation and swiping away and back. The feed saves it online.
 // x is stored relative to the page centre because the content is centred.
 
 export const newNote = () => ({ strokes: [], past: [] });

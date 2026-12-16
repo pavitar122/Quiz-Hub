@@ -130,14 +130,14 @@ function estimateSpeechMs(text, rate) {
   return (words / (2.5 * Math.max(1, rate || 1))) * 1000 + 1500;
 }
 
-export function useListenPlayer({ queue, initialPrefs }) {
+export function useListenPlayer({ queue, initialPrefs, startAt = 0 }) {
   const [provider, setProvider] = useState(undefined); // undefined = probing, null = fallback
   // No voice picker: the device engine uses the voice chosen in the
   // phone/tablet settings; a cloud provider (if configured) uses its default.
   const [voice, setVoice] = useState("female");
   const [rate, setRateState] = useState(SPEEDS.includes(initialPrefs?.listenRate) ? initialPrefs.listenRate : 1);
   const [speakOptions, setSpeakOptions] = useState(initialPrefs?.listenSpeakOptions !== false);
-  const [qIdx, setQIdx] = useState(0);
+  const [qIdx, setQIdx] = useState(startAt);
   const [phase, setPhase] = useState("idle"); // idle|question|options|answer|expl|done
   const [status, setStatus] = useState("idle"); // idle|loading|playing|paused|done|error
   const [error, setError] = useState(null);
@@ -151,8 +151,8 @@ export function useListenPlayer({ queue, initialPrefs }) {
   const rateRef = useRef(rate);
   const speakOptionsRef = useRef(speakOptions);
   const queueRef = useRef(queue);
-  const posRef = useRef({ q: 0, seg: 0 });        // what plays next
-  const lastSegRef = useRef({ q: 0, seg: 0 });    // section currently being spoken
+  const posRef = useRef({ q: startAt, seg: 0 });  // what plays next
+  const lastSegRef = useRef({ q: startAt, seg: 0 }); // section currently being spoken
   const sharedAudioRef = useRef(null);  // the one <audio> unlocked inside a tap
   const audioUnlockedRef = useRef(false);
   const audioRef = useRef(null);        // shared audio while it is the active source

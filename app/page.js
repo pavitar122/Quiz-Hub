@@ -5,7 +5,7 @@ import { useAuth } from "@/context/AuthContext";
 import { fetchSettings, fetchSubjects, lastSubjects, useProgress } from "@/lib/api-client";
 import Counter from "@/components/Counter";
 import Bar from "@/components/Bar";
-import { listCheckpoints } from "@/lib/checkpoint";
+import { sessionHref, sessionLabel, sessionPct, sessionPlace } from "@/lib/listen-session";
 import { IconSearch, IconPlay, IconArrowRight, IconBolt, IconCheck } from "@/components/Icons";
 
 export default function HomePage(){
@@ -78,14 +78,12 @@ export default function HomePage(){
   const todayTotal = isToday ? Object.values(progress?.dailyTestCorrect?.counts||{}).reduce((a,b)=>a+(Number(b)||0),0) : 0;
   const goalPct = Math.min(1, todayTotal/goal);
 
-  // unfinished practice sessions → Continue at the top, the rest as rows
-  const checkpoints = loading ? [] : listCheckpoints(user, progress)
-    .map(({catId,checkpoint})=>({ catId, checkpoint, cat: cats.find(c=>c.id===catId) }))
-    .filter((c)=>c.cat)
-    .sort((a,b)=>(b.checkpoint.updatedAt||0)-(a.checkpoint.updatedAt||0))
+  // unfinished Listen & Learn sessions, newest first → Continue at the top, the rest as rows
+  const sessions = (progress?.listen||[])
+    .map(s=>({ ...s, cat: cats.find(c=>c.id===s.catId) }))
+    .filter(s=>s.cat && !s.done)
     .slice(0,6);
-  const latest = checkpoints[0];
-  const resumeHref = (catId,cp)=>`/quiz/${catId}?mode=practice&type=${cp.type}${cp.idx!=null?`&idx=${cp.idx}`:""}&resume=1`;
+  const latest = sessions[0];
 
   if(loadError){
     return (
@@ -120,12 +118,12 @@ export default function HomePage(){
             <p>{hello} Pick up where you left off.</p>
             <h1><Link href={`/subject/${latest.catId}`}>{latest.cat.title}</Link></h1>
             <div className="head">
-              <p>{cpLine(latest.checkpoint)} · mastered {latest.checkpoint.mastered||0} · {timeAgo(latest.checkpoint.updatedAt)}</p>
+              <p>Listen &amp; Learn · {sessionLine(latest)}</p>
               <Link href={`/subject/${latest.catId}`} className="text-link small-text">View subject</Link>
             </div>
-            <Bar pct={cpPct(latest.checkpoint)}/>
+            <Bar pct={sessionPct(latest)}/>
             <div className="btn-row">
-              <Link href={resumeHref(latest.catId,latest.checkpoint)} className="btn xl"><IconPlay/>Continue</Link>
+              <Link href={sessionHref(latest)} className="btn xl"><IconPlay/>Continue</Link>
               {signUp}
             </div>
           </section>
@@ -159,15 +157,15 @@ export default function HomePage(){
         </section>
       </div>
 
-      {(checkpoints.length>1 || weak) && (
+      {(sessions.length>1 || weak) && (
         <section className="sessions" aria-label="More to continue">
-          {checkpoints.slice(1).map(({catId,checkpoint:cp,cat})=>(
-            <div key={catId} className="row">
+          {sessions.slice(1).map(s=>(
+            <div key={s.catId+s.set} className="row">
               <div className="row-main">
-                <Link href={`/subject/${catId}`}><b>{cat.title}</b><small>{cpLine(cp)} · mastered {cp.mastered||0} · {timeAgo(cp.updatedAt)}</small></Link>
+                <Link href={`/subject/${s.catId}`}><b>{s.cat.title}</b><small>{sessionLine(s)}</small></Link>
               </div>
-              <span className="row-end">{cpPct(cp)}%</span>
-              <Link href={resumeHref(catId,cp)} className="btn secondary" aria-label={`Resume ${cat.title}`}>Resume</Link>
+              <span className="row-end">{sessionPct(s)}%</span>
+              <Link href={sessionHref(s)} className="btn secondary" aria-label={`Resume ${s.cat.title}, ${sessionLabel(s)}`}>Resume</Link>
             </div>
           ))}
           {weak && (
@@ -247,11 +245,7 @@ function greeting(){
   const h=new Date().getHours();
   return h<12?"Good morning":h<17?"Good afternoon":"Good evening";
 }
-function cpPct(cp){ return cp.totalUnique>0 ? Math.round(((cp.completedCount||0)/cp.totalUnique)*100) : 0; }
-function cpLine(cp){
-  const total=cp.totalUnique||0;
-  return `${catLabel(cp)} · question ${Math.min(total,(cp.completedCount||0)+1)} of ${total}`;
-}
+const sessionLine=(s)=>`${sessionLabel(s)} · ${sessionPlace(s)}`;
 function catTotal(cat){ return (cat.subcats||[]).reduce((s,sc)=>s+(sc.count||0),0); }
 function sortCats(list, sort, progress){
   const out=list.slice();
@@ -263,24 +257,6 @@ function sortCats(list, sort, progress){
   }
   return out;
 }
-function catLabel(checkpoint){
-  const map={full:"Full subject", random:"Random 30", bookmarked:"Bookmarked", missed:"Past misses", sub:"Chapter"};
-  let l=map[checkpoint.type]||"Practice";
-  if(checkpoint.type==="sub" && checkpoint.idx!=null) l=`Chapter ${Number(checkpoint.idx)+1}`;
-  return l;
-}
-function timeAgo(ts){
-  if(!ts) return "just now";
-  const s=Math.max(1,Math.floor((Date.now()-Number(ts))/1000));
-  if(s<60) return "just now";
-  const m=Math.floor(s/60);
-  if(m<60) return `${m} min ago`;
-  const h=Math.floor(m/60);
-  if(h<24) return `${h} hr ago`;
-  const d=Math.floor(h/24);
-  return `${d} day${d>1?"s":""} ago`;
-}
-
 function categoryStatus(cat, progress){
   if(!progress) return "new";
   const scores=progress.bestScores?.[cat.id]||{};

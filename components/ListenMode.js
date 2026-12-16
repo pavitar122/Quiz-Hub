@@ -2,12 +2,13 @@
 import { useEffect, useRef } from "react";
 import ReelFeed from "@/components/ReelFeed";
 import { useListenPlayer } from "@/hooks/useListenPlayer";
-import { readPrefs } from "@/lib/checkpoint";
+import { readPrefs } from "@/lib/prefs";
 
 // Listen & Learn: the player and its screen. The quiz page loads this file only
 // in listen mode, so Test and Practice carry none of the speech code.
-export default function ListenMode({ queue, user, progress, onPrefs, ...feed }) {
-  const lp = useListenPlayer({ queue, initialPrefs: readPrefs(user, progress) });
+// `initial` is where a saved session was left: { start, revealed, notes }.
+export default function ListenMode({ queue, initial, user, progress, onPrefs, ...feed }) {
+  const lp = useListenPlayer({ queue, initialPrefs: readPrefs(user, progress), startAt: initial.start });
 
   // persist speed + read-options — server for logged-in users (follows the
   // account across devices), localStorage for guests
@@ -33,5 +34,5 @@ export default function ListenMode({ queue, user, progress, onPrefs, ...feed }) 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, progress]);
 
-  return <ReelFeed queue={queue} lp={lp} {...feed} />;
+  return <ReelFeed queue={queue} initial={initial} lp={lp} {...feed} />;
 }

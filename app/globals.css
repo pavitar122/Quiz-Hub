@@ -370,6 +370,8 @@ a.row:active > .icon:last-child,button.row:active > .icon:last-child{transform:t
 .intro .facts{font-size:15px;}
 .saved{display:flex;align-items:center;gap:8px;padding:14px 14px 14px 22px;background:var(--accent-soft);}
 .saved .row-main b{font-size:16px;}
+.saved + .saved{margin-top:10px;}
+.saved + .more{margin-top:10px;}
 .saved .btn.ghost{padding:8px 14px;}
 .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px;}
 .starts .row:nth-child(2)::before{display:none;}
@@ -450,8 +452,6 @@ a.row:active > .icon:last-child,button.row:active > .icon:last-child{transform:t
 .star-btn.on{border-color:var(--accent);color:var(--accent-ink);}
 .star-btn.on .icon{fill:currentColor;}
 .quiz-status{display:flex;align-items:center;gap:6px;font-size:15px;font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums;}
-.quiz-status.ok{color:var(--ok);}
-.quiz-status.bad{color:var(--danger);}
 .kbd-hint{font-size:14px;color:var(--muted);}
 .quiz-body > .kbd-hint{margin-top:14px;text-align:center;}
 
@@ -479,6 +479,10 @@ a.row:active > .icon:last-child,button.row:active > .icon:last-child{transform:t
 .reel{position:fixed;inset:0;z-index:1000;display:flex;flex-direction:column;}
 .reel .quiz-head{position:relative;}
 .reel .quiz-head::before{display:none;}
+/* its room is kept, so the line beside it does not change length */
+.reel-save{display:flex;align-items:center;justify-content:flex-end;gap:5px;min-width:74px;white-space:nowrap;color:var(--muted);}
+.reel-save.ok{color:var(--ok);}
+.reel-save.bad{color:var(--danger);}
 /* thin line inside a tall hit area */
 .reel-jump{flex:1;padding:20px 0;cursor:pointer;touch-action:manipulation;}
 .reel-jump .bar{height:8px;}

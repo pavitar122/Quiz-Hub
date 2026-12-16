@@ -3,18 +3,21 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
-import { fetchSubjects, lastSubjects, useProgress } from "@/lib/api-client";
-import { readCheckpoint, removeCheckpoint, isSaneCheckpoint } from "@/lib/checkpoint";
+import { deleteListen, fetchSubjects, lastSubjects, useProgress } from "@/lib/api-client";
+import { sessionHref, sessionLabel, sessionPlace } from "@/lib/listen-session";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import Toast from "@/components/Toast";
 import {
   IconArrowLeft, IconArrowRight, IconSearch, IconTarget, IconRepeat, IconHeadphones, IconPlay,
 } from "@/components/Icons";
 
 const MODES = [
   { id: "test", title: "Test", desc: "Answer once, get scored. Builds your daily count.", Icon: IconTarget },
-  { id: "practice", title: "Practice", desc: "Wrong answers come back until mastered. Auto-saved.", Icon: IconRepeat },
-  { id: "listen", title: "Listen & Learn", desc: "One question per screen. Tap play to hear the question, options, answer and explanation, then swipe up for the next. Write on the page with your pen; scribbles clear when you leave.", Icon: IconHeadphones },
+  { id: "practice", title: "Practice", desc: "Wrong answers come back until mastered. Not saved: it starts over when you leave.", Icon: IconRepeat },
+  { id: "listen", title: "Listen & Learn", desc: "One question per screen. Tap play to hear the question, options, answer and explanation, then swipe up for the next. Write on the page with your pen. Your place and writing are saved online when you are logged in, so you can continue later.", Icon: IconHeadphones },
 ];
+
+const SESSIONS_SHOWN = 2; // the rest is behind a button
 
 // The outline of a subject only has `count` per chapter; the full one has the questions.
 const countOf=(sc)=>sc.questions?.length ?? sc.count ?? 0;
@@ -27,8 +30,11 @@ export default function SubjectPage(){
   const [search,setSearch]=useState("");
   const [chFilter,setChFilter]=useState("all");
   const progress=useProgress();
-  const [checkpoint,setCheckpoint]=useState(null);
-  const [confirmDelete,setConfirmDelete]=useState(false);
+  const [gone,setGone]=useState([]); // saved sessions deleted on this page
+  const [allSessions,setAllSessions]=useState(false);
+  const [toDelete,setToDelete]=useState(null); // session the learner is asked about
+  const [deleting,setDeleting]=useState(false);
+  const [deleteFailed,setDeleteFailed]=useState(false);
   const { user } = useAuth();
   const searchRef = useRef(null);
 
@@ -52,11 +58,6 @@ export default function SubjectPage(){
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(()=>{ load(); },[id]);
-  // practice checkpoint for this subject (server for users, localStorage for guests)
-  useEffect(()=>{
-    const cp=readCheckpoint(user, id, progress);
-    setCheckpoint(isSaneCheckpoint(cp)?cp:null);
-  },[user,progress,id]);
   useEffect(()=>{
     const onKey=(e)=>{
       if(e.key==="/" && document.activeElement?.tagName!=="INPUT" && document.activeElement?.tagName!=="TEXTAREA"){
@@ -108,10 +109,14 @@ export default function SubjectPage(){
   // finished tests of a whole chapter; results from before the counter existed count as one
   const testedTimes=(i)=>Math.max(attempts[String(i)]||0, scores[String(i)] ? 1 : 0);
 
-  const cpDone=checkpoint?.completedCount||0;
-  const cpTotal=checkpoint?.totalUnique||0;
-  const cpPct=cpTotal>0?Math.round((cpDone/cpTotal)*100):0;
-  const cpBase=`/quiz/${cat.id}?mode=practice&type=${checkpoint?.type||"full"}${checkpoint?.idx!=null?`&idx=${checkpoint.idx}`:""}`;
+  const sessions=(progress?.listen||[]).filter(s=>s.catId===id && !gone.includes(s.set));
+  const deleteSession=()=>{
+    setDeleting(true); setDeleteFailed(false);
+    deleteListen(toDelete)
+      .then(()=>setGone(g=>[...g,toDelete.set]))
+      .catch(()=>setDeleteFailed(true))
+      .finally(()=>{ setDeleting(false); setToDelete(null); });
+  };
   const activeMode=MODES.find(m=>m.id===mode);
   const quizHref=(type)=>`/quiz/${cat.id}?mode=${mode}&type=${type}`;
 
@@ -129,16 +134,18 @@ export default function SubjectPage(){
         </p>
       </section>
 
-      {checkpoint && (
-        <section className="saved" aria-label="Saved practice session">
+      {sessions.slice(0,allSessions?undefined:SESSIONS_SHOWN).map(s=>(
+        <section key={s.set} className="saved" aria-label="Saved Listen & Learn session">
           <div className="row-main">
-            <b>Saved practice session</b>
-            <small>Question {Math.min(cpTotal, cpDone+1)} of {cpTotal} · {cpPct}%</small>
+            <b>{s.type==="sub" ? `${s.idx+1}. ${cat.subcats[s.idx]?.name||"Chapter"}` : sessionLabel(s)}</b>
+            <small>Listen &amp; Learn · {sessionPlace(s)}</small>
           </div>
-          <button className="btn ghost" onClick={()=>setConfirmDelete(true)}>Delete</button>
-          <Link href={cpBase} className="btn ghost" onClick={()=>removeCheckpoint(user, id)}>Start over</Link>
-          <Link href={cpBase+"&resume=1"} className="btn"><IconPlay size={16}/>Resume</Link>
+          <button className="btn ghost" onClick={()=>setToDelete(s)}>Delete</button>
+          <Link href={sessionHref(s)} className="btn"><IconPlay size={16}/>{s.done?"Open":"Resume"}</Link>
         </section>
+      ))}
+      {!allSessions && sessions.length>SESSIONS_SHOWN && (
+        <button className="btn ghost more" onClick={()=>setAllSessions(true)}>Show {sessions.length-SESSIONS_SHOWN} more saved</button>
       )}
 
       <section className="section">
@@ -204,14 +211,16 @@ export default function SubjectPage(){
       </section>
 
       <ConfirmDialog
-        open={confirmDelete}
-        title="Delete this checkpoint?"
-        message="Your saved practice position for this subject will be removed. You can always start a fresh session."
+        open={!!toDelete}
+        title="Delete this saved session?"
+        message={toDelete?.written ? `Your place and your writing on ${toDelete.written} ${toDelete.written===1?"question":"questions"} will be removed. This cannot be undone.` : "Your saved place will be removed."}
         confirmLabel="Delete"
         danger
-        onConfirm={()=>{ removeCheckpoint(user, id); setCheckpoint(null); setConfirmDelete(false); }}
-        onCancel={()=>setConfirmDelete(false)}
+        busy={deleting}
+        onConfirm={deleteSession}
+        onCancel={()=>setToDelete(null)}
       />
+      <Toast message="Could not delete it. Check your connection." show={deleteFailed} />
     </>
   );
 }

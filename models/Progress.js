@@ -19,9 +19,6 @@ const ProgressSchema = new mongoose.Schema({
     default: () => ({ date: "", counts: {} }), // { date:"YYYY-MM-DD" (IST), counts:{civil1: n, civil2:n, nontechnical:n}}
   },
   hiddenCategories: { type: [String], default: [] },
-  // Practice-mode checkpoints: catId -> { type, idx, remaining, stats..., updatedAt }
-  // so an interrupted session can be resumed exactly where it stopped.
-  checkpoints: { type: Object, default: {} },
   // Small user preferences that should follow the account across devices
   // (e.g. Listen & Learn voice + playback speed).
   prefs: { type: Object, default: {} },

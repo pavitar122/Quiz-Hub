@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getUserFromCookies } from "@/lib/auth";
 import { connectDB } from "@/lib/db";
 import Progress from "@/models/Progress";
+import { ListenSession } from "@/models/Listen";
 import { getSubjectGroup } from "@/lib/questions";
 
 // Every write below is one atomic update on the learner's document. Loading
@@ -62,14 +63,18 @@ export async function GET(){
   const userId=getUserFromCookies()?.id;
   if(!userId) return NextResponse.json({progress:null});
   await connectDB();
-  let prog=await Progress.findOne({userId}).lean();
+  // `checkpoints` are practice sessions from before December 2026; they are not used any more
+  let [prog,listen]=await Promise.all([
+    Progress.findOne({userId}).select("-checkpoints").lean(),
+    ListenSession.find({userId}).select("-_id catId set type idx pos total done written savedAt").sort({savedAt:-1}).lean(),
+  ]);
   if(!prog) prog=(await Progress.create({userId})).toObject();
   const today=todayIST();
   if(prog.dailyTestCorrect?.date!==today){
     prog.dailyTestCorrect={date:today,counts:{}};
     await Progress.updateOne({userId,"dailyTestCorrect.date":{$ne:today}},{$set:{dailyTestCorrect:prog.dailyTestCorrect}});
   }
-  return NextResponse.json({progress:prog});
+  return NextResponse.json({progress:{...prog,listen}});
 }
 
 export async function POST(req){
@@ -92,7 +97,7 @@ export async function POST(req){
     return ok;
   }
 
-  if(["answer","bookmark","complete","checkpoint","checkpointDelete"].includes(type) && !isKey(catId)) return bad("Invalid subject");
+  if(["answer","bookmark","complete"].includes(type) && !isKey(catId)) return bad("Invalid subject");
 
   if(type==="answer" || type==="bookmark"){
     const key=body.subIdx+"-"+body.num;
@@ -115,28 +120,6 @@ export async function POST(req){
       $set:{[`bestScores.${catId}.${kind}`]:{correct:body.score,total:body.total,pct,date:Date.now()}},
       $inc:{[`attemptCounts.${catId}.${kind}`]:1,"stats.sessionsCompleted":1},
     });
-    return ok;
-  }
-
-  // Practice-mode checkpoint upsert. The client sends its own updatedAt; the
-  // server refuses writes that are older than what is already stored, so a
-  // delayed request can never roll progress back.
-  if(type==="checkpoint"){
-    const cp=body.checkpoint;
-    if(!cp || !Array.isArray(cp.remaining)) return bad("Invalid checkpoint");
-    const path="checkpoints."+catId;
-    const update={$set:{[path]:{...cp,updatedAt:Date.now(),completed:false}}};
-    const sentAt=Number(cp.updatedAt);
-    if(!sentAt){ await write(update); return ok; }
-    const done=await Progress.updateOne({userId,[path+".updatedAt"]:{$not:{$gt:sentAt}}},update);
-    if(done.matchedCount) return ok;
-    if(await Progress.exists({userId})) return NextResponse.json({ok:true,stale:true});
-    await write(update);
-    return ok;
-  }
-
-  if(type==="checkpointDelete"){
-    await Progress.updateOne({userId},{$unset:{["checkpoints."+catId]:""}});
     return ok;
   }
 

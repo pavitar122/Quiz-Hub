@@ -5,11 +5,13 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import Confetti from "@/components/Confetti";
 import Toast from "@/components/Toast";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import Counter from "@/components/Counter";
 import Bar from "@/components/Bar";
 import { useAuth } from "@/context/AuthContext";
-import { fetchProgress, postProgress } from "@/lib/api-client";
-import { readCheckpoint, saveCheckpoint, removeCheckpoint, savePrefs } from "@/lib/checkpoint";
+import { deleteListen, fetchListen, fetchProgress, postProgress } from "@/lib/api-client";
+import { itemKey, sessionLabel, sessionPct, sessionPlace, setOf, unpackStrokes } from "@/lib/listen-session";
+import { savePrefs } from "@/lib/prefs";
 import {
   IconArrowLeft, IconArrowRight, IconStar, IconPlay, IconReplay, IconClock, IconCheck, IconX, IconTrophy,
 } from "@/components/Icons";
@@ -29,7 +31,6 @@ const ListenMode = dynamic(loadListenMode, { ssr: false, loading: () => <Loading
 const LONG_QUESTION = 130; // characters; beyond this the type steps down
 const LEAVE_MS = 140; // how long the old question takes to leave; see .leaving in globals.css
 const letter = (i) => String.fromCharCode(65 + i);
-const itemKey = (item) => item.subIdx + "-" + item.q.num;
 
 function formatListenTime(seconds) {
   const total = Math.max(0, Math.round(seconds));
@@ -41,7 +42,7 @@ function formatListenTime(seconds) {
 function QuizInner() {
   const { id } = useParams();
   const sp = useSearchParams();
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const mode = sp.get("mode") || "test";
   const type = sp.get("type") || "full";
   const idx = sp.get("idx");
@@ -53,12 +54,15 @@ function QuizInner() {
   const [toastShow, setToastShow] = useState(false);
   const [empty, setEmpty] = useState(false);
   const [loadError, setLoadError] = useState(null);
-  const [resumeOffer, setResumeOffer] = useState(null); // { checkpoint } awaiting user choice
-  const [savingNote, setSavingNote] = useState(null); // "saved" | "error" | null
 
   // ---- Listen & Learn state ----
-  const [listenQueue, setListenQueue] = useState(null);
-  const listenBuiltRef = useRef(null); // which set listenQueue was built for
+  // Both carry the `key` of the set they belong to; another set has another key.
+  const listenKey = `${id}|${setOf(type, idx)}`;
+  const [stored, setStored] = useState(null); // { key, session }: the answer from the server; session null = nothing saved
+  const [listen, setListen] = useState(null); // { key, queue, initial }: what is being studied
+  const [tries, setTries] = useState(0);
+  const [askErase, setAskErase] = useState(false);
+  const [erasing, setErasing] = useState(false);
 
   const quizRef = useRef(null);
   useEffect(() => { quizRef.current = quiz; }, [quiz]);
@@ -71,87 +75,6 @@ function QuizInner() {
     setToastShow(true);
     setTimeout(() => setToastShow(false), 1800);
   };
-
-  // ================= Practice checkpoints =================
-  const subIdxForCheckpoint = type === "sub" ? (Number.isNaN(parseInt(idx)) ? null : parseInt(idx)) : null;
-
-  // Snapshot of an in-flight practice session, safe to persist + restore.
-  // Sessions with zero answers never create checkpoints — there is nothing
-  // meaningful to resume, and prompting "continue?" on a fresh session
-  // would only add friction.
-  function buildCheckpointPayload(qz) {
-    if (!qz || qz.mode !== "practice" || qz.finished) return null;
-    if ((qz.attempts || 0) === 0) return null;
-    const unattempted = [
-      ...(qz.practiceCurrent ? [qz.practiceCurrent] : []),
-      ...(qz.remaining || []),
-      ...((qz.practiceGroups || []).slice((qz.practiceGroupIndex ?? 0) + 1).flat()),
-    ];
-    const remainingKeys = [...new Set(unattempted.map(itemKey))];
-    return {
-      mode: "practice",
-      type,
-      idx: subIdxForCheckpoint,
-      remaining: remainingKeys,
-      retryCounts: qz.retryCounts || {},
-      wrongAnswers: Object.fromEntries(
-        Object.entries(qz.wrongAnswers || {}).map(([k, v]) => [k, { selected: v.selected }])
-      ),
-      mastered: qz.mastered || 0,
-      attempts: qz.attempts || 0,
-      firstTryCorrect: qz.firstTryCorrect || 0,
-      totalUnique: qz.totalUnique || 0,
-      completedCount: Math.max(0, (qz.totalUnique || 0) - remainingKeys.length),
-      startedAt: qz.startTime || Date.now(),
-      completed: false,
-    };
-  }
-
-  const flushCheckpoint = useCallback(async (qz) => {
-    if (!cat) return;
-    const checkpoint = buildCheckpointPayload(qz);
-    if (!checkpoint) return;
-    const res = await saveCheckpoint(user, id, checkpoint);
-    setSavingNote(res.ok ? "saved" : "error");
-    if (!res.ok) flashToast("⚠ Progress could not be saved — check your connection");
-    setTimeout(() => setSavingNote(null), 1600);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cat, id, subIdxForCheckpoint, type, user]);
-
-  const saveTimerRef = useRef(null);
-  const scheduleCheckpointSave = useCallback(() => {
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = setTimeout(() => flushCheckpoint(quizRef.current), 900);
-  }, [flushCheckpoint]);
-
-  // save immediately when leaving (tab close, route change, background)
-  useEffect(() => {
-    const flushNow = () => {
-      const qz = quizRef.current;
-      const checkpoint = buildCheckpointPayload(qz);
-      if (!checkpoint) return;
-      if (user) {
-        postProgress({ type: "checkpoint", catId: id, checkpoint }, { now: true }).catch(() => {});
-      } else {
-        try {
-          const all = JSON.parse(window.localStorage.getItem("qh_practice_checkpoints") || "{}");
-          all[id] = { ...checkpoint, updatedAt: Date.now() };
-          window.localStorage.setItem("qh_practice_checkpoints", JSON.stringify(all));
-        } catch {}
-      }
-    };
-    const onVis = () => { if (document.visibilityState === "hidden") flushNow(); };
-    window.addEventListener("beforeunload", flushNow);
-    document.addEventListener("visibilitychange", onVis);
-    return () => {
-      window.removeEventListener("beforeunload", flushNow);
-      document.removeEventListener("visibilitychange", onVis);
-      // route-change/unmount: flush whatever is pending
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-      flushNow();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, type, subIdxForCheckpoint, user]);
 
   // ================= Data loading =================
   const loadCategory = useCallback(() => {
@@ -246,107 +169,28 @@ function QuizInner() {
       checkpointSummary: null,
       rewardHistory: [],
       startTime: Date.now(),
-      resumed: false,
     });
-  }
-
-  // restore a saved practice session
-  function restoreFromCheckpoint(cp, category) {
-    const lookup = new Map();
-    category.subcats.forEach((sc, sIdx) => sc.questions.forEach((q) => lookup.set(sIdx + "-" + q.num, { subIdx: sIdx, subName: sc.name, q })));
-    const remainingItems = (cp.remaining || []).filter((k) => lookup.has(k)).map((k) => lookup.get(k));
-    if (remainingItems.length === 0) { removeCheckpoint(user, id); startFresh(category); return; }
-    const wrongAnswers = {};
-    Object.entries(cp.wrongAnswers || {}).forEach(([k, v]) => {
-      if (lookup.has(k)) wrongAnswers[k] = { item: lookup.get(k), selected: v.selected };
-    });
-    const groups = chunkPracticeQueue(remainingItems, 5);
-    setQuiz({
-      catId: category.id,
-      mode: "practice",
-      order: remainingItems,
-      pos: 0,
-      answered: false,
-      selected: null,
-      score: 0,
-      total: remainingItems.length,
-      missed: [],
-      remaining: groups[0]?.slice(1) || [],
-      mastered: cp.mastered || 0,
-      totalUnique: cp.totalUnique || remainingItems.length,
-      attempts: cp.attempts || 0,
-      firstTryCorrect: cp.firstTryCorrect || 0,
-      retryCounts: cp.retryCounts || {},
-      wrongAnswers,
-      practiceCurrent: groups[0]?.[0] || null,
-      practiceGroups: groups,
-      practiceGroupIndex: 0,
-      groupCorrect: 0,
-      groupTotal: 0,
-      waitingForNextCheckpoint: false,
-      checkpointSummary: null,
-      rewardHistory: [],
-      startTime: cp.startedAt || Date.now(),
-      resumed: true,
-    });
-    setResumeOffer(null);
-    flashToast("✓ Session restored — continuing where you left off");
-  }
-
-  function startFresh(category) {
-    const special = buildSpecialQueue(category, type, progress);
-    let queue;
-    if (special) queue = special;
-    else {
-      queue = buildQueue(category, type, idx);
-      if (queue.length === 0 && type !== "bookmarked" && type !== "missed") { setEmpty(true); return; }
-    }
-    if (queue.length === 0) { setEmpty(true); return; }
-    setResumeOffer(null);
-    initQuiz(queue, category);
   }
 
   // reset any live session when the session definition changes (nav between
   // full / random / sub / bookmarked / missed, or mode switches)
   useEffect(() => {
     setQuiz(null);
-    setResumeOffer(null);
     setEmpty(false);
   }, [id, type, idx, mode]);
 
-  // build the queue and start — or, in practice mode, offer to resume a
-  // saved session that matches the same chapter + range
+  // build the queue and start
   useEffect(() => {
     if (!cat) return;
     if (mode !== "test" && mode !== "practice") return; // listen has its own effect
     if (quiz) return;
-    // bookmarks, misses and (for logged-in users) checkpoints live in the
-    // progress document — wait for it before deciding
-    const needsProgress = type === "bookmarked" || type === "missed" || (mode === "practice" && user);
-    if (needsProgress && !progress) return;
-    if (type === "bookmarked" || type === "missed") {
-      const queue = buildSpecialQueue(cat, type, progress);
-      if (!queue || queue.length === 0) { setEmpty(true); return; }
-      if (mode === "practice") maybeOfferResume(queue, cat); else initQuiz(queue, cat);
-      return;
-    }
-    const queue = buildQueue(cat, type, idx);
+    // bookmarks and misses live in the progress document — wait for it
+    if ((type === "bookmarked" || type === "missed") && !progress) return;
+    const queue = buildSpecialQueue(cat, type, progress) || buildQueue(cat, type, idx);
     if (queue.length === 0) { setEmpty(true); return; }
-    if (mode === "practice") maybeOfferResume(queue, cat); else initQuiz(queue, cat);
+    initQuiz(queue, cat);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cat, progress, mode, type, idx, quiz]);
-
-  function maybeOfferResume(queue, category) {
-    const cp = readCheckpoint(user, id, progress);
-    const matchesType = cp && cp.type === type && (cp.idx ?? null) === subIdxForCheckpoint;
-    if (matchesType && (cp.remaining || []).length > 0) {
-      if (resumeNow) { restoreFromCheckpoint(cp, category); return; }
-      setResumeOffer({ checkpoint: cp });
-      return;
-    }
-    if (resumeNow) { /* nothing to resume — start normally */ }
-    initQuiz(queue, category);
-  }
 
   const startNextPracticeCheckpoint = () => {
     if (!quiz || quiz.mode !== "practice") return;
@@ -371,7 +215,6 @@ function QuizInner() {
         groupTotal: 0,
       };
     });
-    scheduleCheckpointSave();
   };
 
   // Keeps the page's copy of the misses up to date, so "Practice misses" on the
@@ -410,8 +253,6 @@ function QuizInner() {
     setQuiz(updated);
     if (quiz.mode === "test") {
       postProgress({ type: "answer", catId: quiz.catId, subIdx: item.subIdx, num: item.q.num, correct, mode: "test" }).catch(() => {});
-    } else {
-      scheduleCheckpointSave();
     }
   };
 
@@ -441,11 +282,9 @@ function QuizInner() {
         const summary = { correct: correctInGroup, total: totalInGroup, pct, reward, groupNumber: currentGroupNumber, totalGroups };
         if ((quiz.practiceGroupIndex ?? 0) + 1 < (quiz.practiceGroups?.length || 0)) {
           setQuiz((q) => ({ ...q, waitingForNextCheckpoint: true, checkpointSummary: summary, answered: false, selected: null, practiceCurrent: null, remaining: [], rewardHistory: [...q.rewardHistory, reward] }));
-          scheduleCheckpointSave();
           return;
         }
         setQuiz((q) => ({ ...q, finished: true, waitingForNextCheckpoint: false, checkpointSummary: summary, rewardHistory: [...q.rewardHistory, reward] }));
-        removeCheckpoint(user, id); // chapter finished — no need to keep the session
         return;
       }
       setQuiz((q) => {
@@ -453,7 +292,6 @@ function QuizInner() {
         const nextItem = remaining.shift();
         return { ...q, practiceCurrent: nextItem, answered: false, selected: null, remaining };
       });
-      scheduleCheckpointSave();
     }
   };
 
@@ -488,7 +326,6 @@ function QuizInner() {
 
   const restart = () => {
     if (!cat) return;
-    removeCheckpoint(user, id);
     const q = buildQueue(cat, type, idx);
     if (q.length > 0) { initQuiz(q, cat); return; }
     if (type === "bookmarked" || type === "missed") setQuiz(null);
@@ -498,7 +335,6 @@ function QuizInner() {
     if (!cat || !quiz || quiz.mode !== "practice") return;
     const wrongItems = Object.values(quiz.wrongAnswers || {}).map((w) => w.item);
     if (wrongItems.length === 0) return;
-    removeCheckpoint(user, id);
     initQuiz(wrongItems, cat);
   };
 
@@ -511,26 +347,56 @@ function QuizInner() {
     if (user) setProgress((p) => ({ ...p, prefs: { ...p?.prefs, ...prefs } }));
   };
 
+  // Is there a saved session of this set? Guests have none.
+  const userId = user?.id;
   useEffect(() => {
-    if (mode !== "listen" || !cat) return;
+    if (mode !== "listen" || authLoading) return undefined;
+    if (!userId) { setStored({ key: listenKey, session: null }); return undefined; }
+    let alive = true;
+    fetchListen(id, setOf(type, idx))
+      .then((session) => { if (alive) setStored({ key: listenKey, session }); })
+      .catch(() => { if (alive) setLoadError("Could not load your saved session."); });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, listenKey, userId, authLoading, tries]);
+
+  const openListen = (queue, initial) => setListen({ key: listenKey, queue, initial });
+
+  // back to the saved question, with the writing and the answers that were showing
+  const resumeListen = (session) => {
+    const lookup = new Map(buildQueue(cat, "full").map((item) => [itemKey(item), item]));
+    const queue = session.order?.length ? session.order.map((k) => lookup.get(k)).filter(Boolean) : buildQueue(cat, type, idx);
+    if (queue.length === 0) { setEmpty(true); return; }
+    const place = new Map(queue.map((item, i) => [itemKey(item), i]));
+    const notes = {};
+    session.notes.forEach(({ q, strokes }) => { if (place.has(q)) notes[place.get(q)] = { strokes: unpackStrokes(strokes), past: [] }; });
+    openListen(queue, {
+      start: session.done ? 0 : place.get(session.at) ?? Math.min(session.pos || 0, queue.length - 1),
+      revealed: Object.fromEntries((session.revealed || []).filter((k) => place.has(k)).map((k) => [place.get(k), true])),
+      notes,
+    });
+  };
+
+  const eraseListen = () => {
+    setErasing(true);
+    deleteListen({ catId: id, type, idx: type === "sub" ? Number(idx) : undefined })
+      .then(() => setStored({ key: listenKey, session: null }))
+      .catch(() => flashToast("Could not start again — check your connection"))
+      .finally(() => { setErasing(false); setAskErase(false); });
+  };
+
+  useEffect(() => {
+    if (mode !== "listen" || !cat || stored?.key !== listenKey) return;
     // Build each set once: `progress` also changes when a bookmark is toggled,
     // and a rebuild would reshuffle the questions under the learner.
-    const setKey = `${cat.id}|${type}|${idx}`;
-    if (listenBuiltRef.current === setKey) return;
-    if (type === "bookmarked" || type === "missed") {
-      if (!progress) return;
-      listenBuiltRef.current = setKey;
-      const out = buildSpecialQueue(cat, type, progress);
-      if (out && out.length > 0) setListenQueue(out);
-      else setEmpty(true);
-      return;
-    }
-    const q = buildQueue(cat, type, idx);
-    listenBuiltRef.current = setKey;
-    if (q.length === 0) { setEmpty(true); return; }
-    setListenQueue(q);
+    if (listen?.key === listenKey) return;
+    if (stored.session) { if (resumeNow) resumeListen(stored.session); return; } // else the learner is asked
+    if ((type === "bookmarked" || type === "missed") && !progress) return;
+    const queue = buildSpecialQueue(cat, type, progress) || buildQueue(cat, type, idx);
+    if (queue.length === 0) { setEmpty(true); return; }
+    openListen(queue, { start: 0, revealed: {}, notes: {} });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cat, progress, mode, type, idx]);
+  }, [cat, progress, mode, listenKey, stored, listen]);
 
   // keyboard shortcuts
   useEffect(() => {
@@ -585,7 +451,7 @@ function QuizInner() {
           <h2>Couldn&apos;t load this session</h2>
           <p>{loadError} Check your connection and try again.</p>
           <div className="btn-row">
-            <button className="btn" onClick={loadCategory}>Try again</button>
+            <button className="btn" onClick={() => { loadCategory(); setTries((n) => n + 1); }}>Try again</button>
             <Link href={backHref} className="btn secondary">Back to subject</Link>
           </div>
         </div>
@@ -610,11 +476,13 @@ function QuizInner() {
 
   // ================= Render: Listen mode =================
   if (mode === "listen") {
-    if (!cat || !listenQueue) return <Loading />;
-    return (
+    if (!cat || stored?.key !== listenKey) return <Loading />;
+    if (listen?.key === listenKey) return (
       <ListenMode
-        key={listenBuiltRef.current}
-        queue={listenQueue}
+        key={listenKey}
+        queue={listen.queue}
+        initial={listen.initial}
+        saveTo={user ? { catId: id, type, idx: type === "sub" ? Number(idx) : undefined, keepOrder: type !== "full" && type !== "sub" } : null}
         user={user}
         progress={progress}
         onPrefs={saveListenPrefs}
@@ -626,34 +494,38 @@ function QuizInner() {
         <Toast message={toastMsg} show={toastShow} />
       </ListenMode>
     );
-  }
-
-  // ================= Render: quiz (test / practice) =================
-  if (!cat) return <Loading />;
-
-  // Resume prompt — shown before a saved practice session is re-entered
-  if (mode === "practice" && resumeOffer && !quiz) {
-    const cp = resumeOffer.checkpoint;
-    const done = cp.completedCount || 0;
-    const totalU = cp.totalUnique || 0;
-    const pct = totalU > 0 ? Math.round((done / totalU) * 100) : 0;
+    const { session } = stored;
+    if (!session || resumeNow) return <Loading />;
     return (
       <Screen
         backHref={backHref} backLabel="Not now"
         foot={<>
-          <button className="btn xl secondary" onClick={() => { removeCheckpoint(user, id); startFresh(cat); }}>Start again</button>
-          <button className="btn xl" onClick={() => restoreFromCheckpoint(cp, cat)}><IconPlay />Continue</button>
+          <button className="btn xl secondary" disabled={erasing} onClick={() => (session.written ? setAskErase(true) : eraseListen())}>Start again</button>
+          <button className="btn xl" disabled={erasing} onClick={() => resumeListen(session)}><IconPlay />Continue</button>
         </>}
       >
         <div className="result">
-          <p>Continue your practice session?</p>
-          <h1 style={{ fontSize: 38, lineHeight: 1.15 }}>{cat.title}</h1>
-          <p>Question {Math.min(totalU, done + 1)} of {totalU} · mastered {cp.mastered || 0} · {timeAgo(cp.updatedAt)}</p>
+          <p>Continue your Listen &amp; Learn session?</p>
+          <h1 style={{ fontSize: 38, lineHeight: 1.15 }}>{type === "sub" ? cat.subcats[Number(idx)]?.name || cat.title : cat.title}</h1>
+          <p>{sessionLabel(session)} · {sessionPlace(session)}</p>
         </div>
-        <Bar pct={pct} size="thick" />
+        <Bar pct={sessionPct(session)} size="thick" />
+        <ConfirmDialog
+          open={askErase}
+          title="Erase your writing?"
+          message={`Starting again removes your saved place and your writing on ${session.written} ${session.written === 1 ? "question" : "questions"} of this set.`}
+          confirmLabel="Erase and start"
+          busy={erasing}
+          onConfirm={eraseListen}
+          onCancel={() => setAskErase(false)}
+        />
+        <Toast message={toastMsg} show={toastShow} />
       </Screen>
     );
   }
+
+  // ================= Render: quiz (test / practice) =================
+  if (!cat) return <Loading />;
 
   if (!quiz) return <Loading />;
 
@@ -720,14 +592,14 @@ function QuizInner() {
       <Screen
         backHref={backHref}
         foot={<>
-          <Link href={backHref} className="btn xl secondary">Take a break</Link>
+          <Link href={backHref} className="btn xl secondary">Stop here</Link>
           <button className="btn xl" onClick={startNextPracticeCheckpoint}>{nextLabel}<IconArrowRight size={20} /></button>
         </>}
       >
         <Score
           pct={summary.pct || 0} label={`${summary.correct || 0} of ${summary.total || 0} correct`} tag={`${reward.emoji} ${reward.label} · ${reward.xp}`}
           title={`Checkpoint ${summary.groupNumber || 1} of ${summary.totalGroups || 1} complete`}
-          text="Progress saved. You can close this page and resume anytime."
+          text="Keep going while it is fresh. Practice starts over when you leave."
         />
       </Screen>
     );
@@ -763,12 +635,7 @@ function QuizInner() {
             ? `Test · score ${quiz.score}/${quiz.pos + (quiz.answered ? 1 : 0)}`
             : `Practice${groups ? ` · Checkpoint ${groupNow}/${groups}` : ""} · ${quiz.attempts} ${quiz.attempts === 1 ? "try" : "tries"}`}
         </p>
-        {isTest
-          ? <Elapsed since={quiz.startTime} />
-          : <span className={`quiz-status ${savingNote === "error" ? "bad" : "ok"}`} role="status">
-              {savingNote === "saved" && <><IconCheck />Saved</>}
-              {savingNote === "error" && "Save failed"}
-            </span>}
+        {isTest && <Elapsed since={quiz.startTime} />}
         <button className={`star-btn ${marked ? "on" : ""}`} onClick={() => toggleBookmark(current)} title="Bookmark" aria-label="Bookmark question" aria-pressed={marked}><IconStar size={24} /></button>
         </div>
         <h1 className={`question ${q.text.length > LONG_QUESTION ? "long" : ""}`}>{q.text}</h1>
@@ -859,16 +726,4 @@ function Review({ title, list }) {
       ))}
     </section>
   );
-}
-
-function timeAgo(ts) {
-  if (!ts) return "just now";
-  const s = Math.max(1, Math.floor((Date.now() - Number(ts)) / 1000));
-  if (s < 60) return "just now";
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m} min ago`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h} hr ago`;
-  const d = Math.floor(h / 24);
-  return `${d} day${d > 1 ? "s" : ""} ago`;
 }

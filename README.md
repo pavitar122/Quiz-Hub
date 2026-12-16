@@ -239,20 +239,28 @@ All progress is per-user, stored in `Progress` collection (one doc per user). UI
 - Bookmarks toggle via `/api/progress` bookmark endpoint; auth optional (fails silently if not logged in).
 - Result page offers Retry / Back to Subject / Home.
 
-## Practice Checkpoints (Resume Where You Left Off)
+## Saved Listen & Learn Sessions (Resume Where You Left Off)
 
-Practice sessions auto-save as you answer (debounced ~1s, plus an immediate flush on
-tab close / backgrounding / route change). Sessions with zero answers are never saved,
-so a fresh session never shows a pointless "continue?" prompt.
+While a logged-in learner uses Listen & Learn, the session saves itself online: the
+question on screen, the answers that are showing and the handwriting. It saves about a
+second after the last change, and at once when the page is left. Only opening a set
+saves nothing.
 
-- **Logged in:** the checkpoint is stored inside your Progress document
-  (`checkpoints[catId]`) and follows the account across devices.
-- **Guest:** the checkpoint lives in `localStorage` (`qh_practice_checkpoints`).
-- **Stale-write guard:** every save carries an `updatedAt` timestamp; older writes can
-  never overwrite newer progress (enforced client-side and in `/api/progress`).
-- **Where it appears:** a resume card on the subject page, a "Continue practicing"
-  dashboard on the homepage, and a "Continue your practice session?" prompt when
-  re-entering the same chapter + range. Finishing or restarting clears the checkpoint.
+- **What is kept:** one session for each set of questions (every chapter, full subject,
+  random, bookmarked, missed). Shuffled sets keep their order.
+- **Where:** `listensessions` has a small document per session, `listennotes` one per
+  question with writing, so a save only sends the pages that changed
+  (`models/Listen.js`, `/api/listen`, `hooks/useListenSaver.js`).
+- **Late saves:** each save carries the open page and a number; an older save of the same
+  page never replaces a newer one.
+- **No connection:** the screen says "Not saved" and tries again until it works.
+- **Where it appears:** "Continue" on Home, the saved sessions on the subject page, and a
+  question when the same set is opened again. "Start again" and "Delete" remove the
+  writing, after asking.
+- **Guests** can listen and write, but nothing is saved.
+
+Practice sessions are not saved, online or on the device. Sessions saved before December
+2026 are still in the `checkpoints` field of `progresses`, which the app no longer reads.
 
 ## Listen & Learn — Cloud Text-to-Speech (optional but recommended)
 

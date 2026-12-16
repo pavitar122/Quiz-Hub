@@ -1,16 +1,18 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import Bar from "@/components/Bar";
 import ScribbleLayer, { newNote } from "@/components/ScribbleLayer";
+import { useListenSaver } from "@/hooks/useListenSaver";
 import {
   IconArrowLeft, IconArrowDown, IconArrowUp, IconCheck, IconEdit, IconEraser, IconPause, IconPlay,
   IconReplay, IconStar, IconTrash, IconUndo, IconVolume, IconVolumeOff,
 } from "@/components/Icons";
 
 // Listen & Learn as a reel: one question per screen. The learner stays as long
-// as they like and swipes when ready; nothing advances by itself.
+// as they like and swipes when ready; nothing advances by itself. The place and
+// the writing are saved online (see useListenSaver), to go on another time.
 
 const letter = (i) => String.fromCharCode(65 + i);
 const PENS = [["ink", "Dark pen"], ["blue", "Blue pen"], ["red", "Red pen"]];
@@ -18,23 +20,24 @@ const PHASES = ["question", "options", "answer", "expl"];
 const LONG_QUESTION = 130; // characters; beyond this the type steps down
 const SETTLE_MS = 160; // wait for the swipe to land before switching the audio
 
-export default function ReelFeed({ queue, lp, backHref, practiceHref, isBookmarked, onToggleBookmark, children }) {
+export default function ReelFeed({ queue, initial, saveTo, lp, backHref, practiceHref, isBookmarked, onToggleBookmark, children }) {
   const total = queue.length;
-  const [active, setActive] = useState(0); // === total on the closing screen
-  const [revealed, setRevealed] = useState({});
+  const [active, setActive] = useState(initial.start); // === total on the closing screen
+  const [revealed, setRevealed] = useState(initial.revealed);
   const [writing, setWriting] = useState(false);
   const [tool, setTool] = useState("ink");
   const [inkVersion, setInkVersion] = useState(0);
-  const notesRef = useRef({}); // question index -> note; gone when the page closes
+  const notesRef = useRef(initial.notes); // question index -> note
   const scrollerRef = useRef(null);
-  const activeRef = useRef(0);
-  const settledRef = useRef(0);
+  const activeRef = useRef(initial.start);
+  const settledRef = useRef(initial.start);
   const settleTimer = useRef(null);
   const lpRef = useRef(lp);
   lpRef.current = lp;
 
   const noteFor = (i) => (notesRef.current[i] ||= newNote());
-  const bumpInk = useCallback(() => setInkVersion((v) => v + 1), []);
+  const saver = useListenSaver({ target: saveTo, queue, active, revealed, notesRef });
+  const inked = (i) => { setInkVersion((v) => v + 1); saver.inked(i); };
 
   // ---------- moving between questions ----------
   const scrollToIndex = useCallback((i, smooth = true) => {
@@ -67,6 +70,11 @@ export default function ReelFeed({ queue, lp, backHref, practiceHref, isBookmark
     settledRef.current = lp.qIdx;
     scrollToIndex(lp.qIdx, false);
   }, [lp.qIdx, total, scrollToIndex]);
+
+  // a saved session opens on the question it was left at
+  useLayoutEffect(() => {
+    if (activeRef.current > 0) scrollToIndex(activeRef.current, false);
+  }, [scrollToIndex]);
 
   // keep the same question on screen when the tablet rotates
   useEffect(() => {
@@ -115,8 +123,8 @@ export default function ReelFeed({ queue, lp, backHref, practiceHref, isBookmark
   const note = ended ? null : notesRef.current[active];
   const hasInk = !!note?.strokes.length;
   const canUndo = !!note?.past.length;
-  const undo = () => { note.strokes = note.past[note.past.length - 1]; note.past = note.past.slice(0, -1); bumpInk(); };
-  const clear = () => { note.past = [...note.past, note.strokes]; note.strokes = []; bumpInk(); };
+  const undo = () => { note.strokes = note.past[note.past.length - 1]; note.past = note.past.slice(0, -1); inked(active); };
+  const clear = () => { note.past = [...note.past, note.strokes]; note.strokes = []; inked(active); };
   const toggleWriting = () => {
     // the tools hide when writing ends, so never leave a stylus stuck erasing
     if (writing && tool === "eraser") setTool("ink");
@@ -169,6 +177,7 @@ export default function ReelFeed({ queue, lp, backHref, practiceHref, isBookmark
           <Bar pct={(pos / total) * 100} />
         </div>
         <span>{pos} of {total}</span>
+        <SaveState state={saveTo ? saver.state : "guest"} />
       </header>
 
       {/* above the page, away from a hand that rests on the screen while writing */}
@@ -228,7 +237,7 @@ export default function ReelFeed({ queue, lp, backHref, practiceHref, isBookmark
               phase={lp.isPlaying && lp.qIdx === i && i === active ? lp.phase : "idle"}
               reveal={!!revealed[i]} onReveal={() => setRevealed((r) => ({ ...r, [i]: true }))}
             >
-              <ScribbleLayer note={noteFor(i)} version={inkVersion} tool={tool} writing={writing} onChange={bumpInk} />
+              <ScribbleLayer note={noteFor(i)} version={inkVersion} tool={tool} writing={writing} onChange={() => inked(i)} />
             </Slide>
           </section>
         ))}
@@ -244,6 +253,18 @@ export default function ReelFeed({ queue, lp, backHref, practiceHref, isBookmark
       {children}
     </div>,
     document.body
+  );
+}
+
+function SaveState({ state }) {
+  if (state === "idle") return null;
+  if (state === "guest") return <Link href="/auth/login" className="reel-save">Log in to save</Link>;
+  // the login ran out: a new tab, so the writing on this page is kept and then saved
+  if (state === "login") return <Link href="/auth/login" target="_blank" className="reel-save bad">Log in to save</Link>;
+  return (
+    <span className={`reel-save ${state === "error" ? "bad" : state === "saved" ? "ok" : ""}`} role="status">
+      {state === "saved" ? <><IconCheck size={18} />Saved</> : state === "saving" ? "Saving…" : "Not saved"}
+    </span>
   );
 }
 
