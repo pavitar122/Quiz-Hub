@@ -8,7 +8,7 @@ UI: Design System v5 "Calm list, on glass" (`app/globals.css`) — plain lists o
 - Next.js 14 + React 18 (App Router, client + server components)
 - MongoDB + Mongoose
 - JWT (httpOnly cookie) + bcryptjs for auth
-- A MongoDB collection for each of the three categories (see "Add a Subject from MongoDB Compass")
+- A MongoDB collection for each of the four folders (see "Add a Subject from MongoDB Compass")
 - Font self-hosted via `next/font` (Plus Jakarta Sans)
 
 ## Folder Structure
@@ -16,11 +16,12 @@ UI: Design System v5 "Calm list, on glass" (`app/globals.css`) — plain lists o
 quiz-app/
 ├── app/
 │   ├── layout.js               Root layout + AuthProvider + Navbar
-│   ├── page.js                 Home — app switcher, search, filter, subject grid
+│   ├── page.js                 Home — goal, continue, folders (admins can rename them)
 │   ├── globals.css             Design system v5 (tokens, components, responsive)
 │   ├── auth/
 │   │   ├── login/page.js
 │   │   └── signup/page.js
+│   ├── folder/[id]/page.js     Subjects of one folder, with search, filter and sort
 │   ├── subject/[id]/page.js    Subject overview — full run, random, bookmarks, smart review, subtopics
 │   ├── quiz/[id]/page.js       Quiz engine — test & practice modes, bookmarks, explanations, results
 │   ├── admin/page.js           Admin panel — CRUD + mass import
@@ -33,13 +34,15 @@ quiz-app/
 │   ├── db.js                   Mongoose connect (cached)
 │   ├── api-client.js           Browser requests shared by pages (subjects, settings, progress queue)
 │   ├── auth.js                 JWT sign/verify + cookie helpers
-│   ├── questions.js            Reads and saves subjects in the three collections
-│   └── subject-rules.mjs       What a correct subject looks like; safe defaults; rules for MongoDB
+│   ├── questions.js            Reads and saves subjects in the four collections; folder names
+│   ├── subject-list.js         Totals, progress and sorting for lists of subjects
+│   └── subject-rules.mjs       The folders; what a correct subject looks like; safe defaults; rules for MongoDB
 ├── scripts/db.mjs              npm run db:check, db:backup, db:setup
 ├── models/
 │   ├── User.js                 {name,email,passwordHash,role}
 │   └── Progress.js             {userId, bestScores, bookmarks, missCounts, mastery, stats, hiddenCategories}
 ├── components/               Navbar, Logo, Icons, Bar, SplashScreen (intro), AuthShell, dialogs
+├── components/FolderNames.js Dialog for renaming the folders (admins)
 ├── components/ListenMode.js  Listen & Learn entry, loaded only in listen mode
 ├── hooks/useListenPlayer.js  Listen & Learn engine (cloud TTS or device voice)
 ├── components/ReelFeed.js    Listen & Learn screen (one question per swipe)
@@ -86,23 +89,26 @@ npm start
 
 ## Add a Subject from MongoDB Compass
 
-Each category is a **collection**, and each subject is **one document** in it. Where you add a subject decides its tab in the app:
+Each folder is a **collection**, and each subject is **one document** in it. Where you add a subject decides its folder in the app:
 
-| Collection in Compass | Tab in the app |
+| Collection in Compass | Folder in the app |
 |---|---|
 | `civil_engineering_1` | Civil Engineering 1 |
 | `civil_engineering_2` | Civil Engineering 2 |
-| `non_technical` | Non-Technical / General Studies |
+| `non_technical` | Non-Technical |
+| `rajasthan_je_pyq` | Rajasthan JE PYQ |
+
+An admin can give the folders other names: **Home → Folders → Edit names**. An empty name goes back to the one above. The collections keep their names. A folder with only one subject opens that subject directly.
 
 ### Steps
 
 1. Open Compass and connect to your database.
-2. On the left, open the database `quizhub`, then the collection of the category you want.
+2. On the left, open the database `quizhub`, then the collection of the folder you want.
 3. Press **Add data**, then **Insert document**.
 4. Delete everything in the box and paste the sample below.
 5. Change `id`, `title` and the questions to your own.
 6. Press **Insert**.
-7. Wait one minute, then refresh the app twice. The subject is in its tab, ready for Test, Practice and Listen.
+7. Wait one minute, then refresh the app twice. The subject is in its folder, ready for Test, Practice and Listen.
 
 ### Sample subject (copy all of it)
 
@@ -151,7 +157,7 @@ Each category is a **collection**, and each subject is **one document** in it. W
 
 | Field | Needed | What to write |
 |---|---|---|
-| `id` | yes | A short name no other subject uses, in any of the three collections. Small letters, numbers and dashes: `soil-testing` |
+| `id` | yes | A short name no other subject uses, in any of the four collections. Small letters, numbers and dashes: `soil-testing` |
 | `title` | yes | The name shown in the app |
 | `description` | no | One line shown under the title |
 | `subcats` | yes | The chapters. Each has a `name` and its `questions` |
@@ -163,7 +169,7 @@ Each category is a **collection**, and each subject is **one document** in it. W
 
 Do not change the `id` of a subject, the order of its chapters or the `num` of a question once people have used them. Saved progress points at these three. Adding new chapters and questions at the end is always safe.
 
-To move a subject to another category, open it in **Admin → Subjects → Settings** and choose the other one.
+To move a subject to another folder, open it in **Admin → Subjects → Settings** and choose the other one.
 
 ### If something is wrong
 
@@ -174,7 +180,7 @@ Compass refuses a subject with a missing or wrong field and shows a red message.
 
 If a mistake gets through, the app still works. A question without text, options or a right answer is hidden from learners until it is complete. **Admin → Dashboard → Needs fixing** lists such subjects; open one to see each problem. `npm run db:check` prints the same list and reads only.
 
-### Setting up the three collections
+### Setting up the collections
 
 This is needed once for every database. It makes the collections with their rules, and copies the subjects of the old collection `categories` into them.
 
@@ -191,7 +197,7 @@ It can be run again at any time: a subject that was copied before is never overw
 
 ## How Questions Are Stored
 
-Subjects live in three MongoDB collections, one for each category (`models/Category.js`). `lib/questions.js` reads and saves them; `lib/subject-rules.mjs` is the one place that says what a correct subject looks like. The app, the import, the scripts and the database rules all use it. There is no `data/` folder, so the admin page also works on hosts with a read-only disk, such as Vercel.
+Subjects live in four MongoDB collections, one for each folder (`models/Category.js`). `lib/questions.js` reads and saves them; `lib/subject-rules.mjs` is the one place that says what a correct subject looks like. The app, the import, the scripts and the database rules all use it. There is no `data/` folder, so the admin page also works on hosts with a read-only disk, such as Vercel.
 
 A new database has no subjects, so Home is empty until you add one in Compass, with **Admin → New subject**, or by importing a JSON file in the admin page. The file has the same shape as the sample above.
 
@@ -257,6 +263,8 @@ saves nothing.
 - **Where it appears:** "Continue" on Home, the saved sessions on the subject page, and a
   question when the same set is opened again. "Start again" and "Delete" remove the
   writing, after asking.
+- **Delete is final:** the session and its handwriting leave the database. A page that is
+  still open on another device cannot save it again; it shows "Session deleted".
 - **Guests** can listen and write, but nothing is saved.
 
 Practice sessions are not saved, online or on the device. Sessions saved before December

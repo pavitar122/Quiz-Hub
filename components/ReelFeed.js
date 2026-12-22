@@ -262,8 +262,8 @@ function SaveState({ state }) {
   // the login ran out: a new tab, so the writing on this page is kept and then saved
   if (state === "login") return <Link href="/auth/login" target="_blank" className="reel-save bad">Log in to save</Link>;
   return (
-    <span className={`reel-save ${state === "error" ? "bad" : state === "saved" ? "ok" : ""}`} role="status">
-      {state === "saved" ? <><IconCheck size={18} />Saved</> : state === "saving" ? "Saving…" : "Not saved"}
+    <span className={`reel-save ${state === "error" || state === "deleted" ? "bad" : state === "saved" ? "ok" : ""}`} role="status">
+      {state === "saved" ? <><IconCheck size={18} />Saved</> : state === "saving" ? "Saving…" : state === "deleted" ? "Session deleted" : "Not saved"}
     </span>
   );
 }

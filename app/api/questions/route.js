@@ -1,5 +1,5 @@
-import { loadAllCategories, loadAllCategoriesMeta, getStoredSubject, freeSubjectId, saveCategory, deleteCategory } from "@/lib/questions";
-import { GROUPS, forLearners, readSubject, subjectProblems } from "@/lib/subject-rules.mjs";
+import { loadAllCategories, loadAllCategoriesMeta, getStoredSubject, namedGroups, freeSubjectId, saveCategory, deleteCategory } from "@/lib/questions";
+import { forLearners, readSubject, subjectProblems } from "@/lib/subject-rules.mjs";
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { verifyToken, COOKIE_NAME } from "@/lib/auth";
@@ -34,22 +34,20 @@ export async function GET(req){
       return NextResponse.json({category: forLearners(category)}, CACHED);
     }
 
-    const groups = GROUPS;
-
     // Default path (used by the homepage): metadata only — titles,
     // descriptions, and per-subtopic question counts — never the full
     // question/answer bodies. This cuts the homepage payload from several
     // MB to a few KB.
     if(meta !== "0"){
-      const categories = await loadAllCategoriesMeta();
+      const [categories, groups] = await Promise.all([loadAllCategoriesMeta(), namedGroups()]);
       if(edit) return NextResponse.json({categories, groups}, NOT_CACHED);
       return NextResponse.json({categories: categories.map(({problems, ...c}) => c), groups}, CACHED);
     }
 
     // Explicit opt-out (?meta=0) for callers that genuinely need every
     // question body across every category (e.g. admin bulk export).
-    const categories = (await loadAllCategories()).map(forLearners);
-    return NextResponse.json({categories, groups}, NOT_CACHED);
+    const [all, groups] = await Promise.all([loadAllCategories(), namedGroups()]);
+    return NextResponse.json({categories: all.map(forLearners), groups}, NOT_CACHED);
   } catch (e) {
     console.error("GET /api/questions failed:", e);
     return NextResponse.json({ error: e.message || "Failed to load questions." }, { status: 500 });

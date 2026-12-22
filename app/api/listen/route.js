@@ -84,6 +84,9 @@ export async function POST(req) {
   const notes = (Array.isArray(body.notes) ? body.notes : []).filter((n) => isText(n?.q) && Array.isArray(n.strokes));
   const order = texts(body.order);
   await connect();
+  // `saved`: this page knows the session is stored. If it is not there, the
+  // learner deleted it, maybe on another device, and it must stay deleted.
+  if (body.saved && !(await ListenSession.exists(where))) return bad("This session was deleted", 410);
   await writeAll(ListenNote, notes.map(({ q, strokes }) => unlessNewer({ ...where, q }, { client, seq }, {
     strokes: strokes.filter((s) => COLORS.includes(s?.c) && isText(s.p)).map(({ c, p }) => ({ c, p })),
   })));

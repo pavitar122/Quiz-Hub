@@ -6,33 +6,21 @@ import { fetchSettings, fetchSubjects, lastSubjects, useProgress } from "@/lib/a
 import Counter from "@/components/Counter";
 import Bar from "@/components/Bar";
 import { sessionHref, sessionLabel, sessionPct, sessionPlace } from "@/lib/listen-session";
-import { IconSearch, IconPlay, IconArrowRight, IconBolt, IconCheck } from "@/components/Icons";
+import FolderNames from "@/components/FolderNames";
+import { catTotal, folderHref } from "@/lib/subject-list";
+import { IconPlay, IconArrowRight, IconBolt, IconEdit, IconFolder } from "@/components/Icons";
 
 export default function HomePage(){
   const [cats,setCats]=useState(()=>lastSubjects()?.categories||[]);
   const [groups,setGroups]=useState(()=>lastSubjects()?.groups||[]);
-  const [activeApp,setActiveApp]=useState("civil1");
-  const [search,setSearch]=useState("");
-  const [filter,setFilter]=useState("all");
-  const [sort,setSort]=useState("default");
+  const [naming,setNaming]=useState(false); // admin is changing the folder names
   const progress=useProgress();
   const [loading,setLoading]=useState(()=>!lastSubjects());
   const [loadError,setLoadError]=useState(null);
   const [goal,setGoal]=useState(30);
   const { user } = useAuth();
-  const searchRef = useRef(null);
   const listRef = useRef(null);
 
-  useEffect(()=>{
-    const onKey=(e)=>{
-      if(e.key==="/" && document.activeElement?.tagName!=="INPUT" && document.activeElement?.tagName!=="TEXTAREA"){
-        e.preventDefault();
-        searchRef.current?.focus();
-      }
-    };
-    window.addEventListener("keydown",onKey);
-    return ()=>window.removeEventListener("keydown",onKey);
-  },[]);
   // The daily goal is set by admins for everyone.
   useEffect(()=>{
     fetchSettings()
@@ -50,28 +38,15 @@ export default function HomePage(){
       .then(d=>{
         setCats(d.categories||[]);
         setGroups(d.groups||[]);
-        if(d.groups?.length && !d.groups.some(g=>g.id==="civil1")) setActiveApp(d.groups[0].id);
         setLoading(false);
       })
       .catch(e=>{ setLoadError(e.message||"Something went wrong while loading."); setLoading(false); });
   };
   useEffect(loadMeta,[]);
 
-  const groupCats = cats.filter(c=>c.group===activeApp);
-  const q=search.trim().toLowerCase();
-  const filtered = groupCats.filter(cat=>{
-    if(q && !(cat.title.toLowerCase().includes(q) || (cat.description||"").toLowerCase().includes(q))) return false;
-    if(filter!=="all" && categoryStatus(cat,progress)!==filter) return false;
-    return true;
-  });
-  const sorted = sortCats(filtered, sort, progress);
-
-  const counts={all:groupCats.length,new:0,progress:0,done:0};
-  groupCats.forEach(cat=>counts[categoryStatus(cat,progress)]++);
-
-  const totalQGroup=groupCats.reduce((a,c)=>a+catTotal(c),0);
+  const totalQuestions=cats.reduce((a,c)=>a+catTotal(c),0);
   const acc = overallAccuracy(progress);
-  const weak = weakest(progress,groupCats);
+  const weak = weakest(progress,cats);
 
   const todayStr=new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Kolkata"});
   const isToday=progress?.dailyTestCorrect?.date===todayStr;
@@ -152,7 +127,7 @@ export default function HomePage(){
             <div><dt>Accuracy</dt><dd>{acc===null?"—":<Counter value={acc} suffix="%" />}</dd></div>
             <div><dt>Best streak</dt><dd><Counter value={progress?.stats?.bestStreak||0} /></dd></div>
             <div><dt>Sessions done</dt><dd><Counter value={progress?.stats?.sessionsCompleted||0} /></dd></div>
-            <div><dt>Questions</dt><dd>{totalQGroup.toLocaleString()}</dd></div>
+            <div><dt>Questions</dt><dd>{totalQuestions.toLocaleString()}</dd></div>
           </dl>
         </section>
       </div>
@@ -179,64 +154,26 @@ export default function HomePage(){
       )}
 
       <section className="section" ref={listRef} style={{scrollMarginTop:72}}>
-        <h2>Subjects</h2>
-        <div className="seg tall" style={{"--n":groups.length,"--at":Math.max(0,groups.findIndex(g=>g.id===activeApp))}}>
+        <div className="head">
+          <h2>Folders</h2>
+          {user?.role==="admin" && <button className="btn ghost" onClick={()=>setNaming(true)}><IconEdit size={16}/>Edit names</button>}
+        </div>
+        <div className="folders">
           {groups.map(g=>{
-            const gCats=cats.filter(c=>c.group===g.id);
+            const inside=cats.filter(c=>c.group===g.id);
             const daily=isToday ? (progress?.dailyTestCorrect?.counts?.[g.id]||0) : 0;
+            const parts=inside.length===1 ? `${inside[0].subcats.length} chapters` : `${inside.length} subjects`;
             return (
-              <button key={g.id} className={activeApp===g.id?"on":""} onClick={()=>{setActiveApp(g.id); setFilter("all");}} aria-pressed={activeApp===g.id} title={g.blurb}>
-                <span>{g.label.split(" / ")[0]}</span>
-                <small>{gCats.length} subjects · {user ? `${daily} today` : `${gCats.reduce((a,c)=>a+catTotal(c),0).toLocaleString()} Qs`}</small>
-              </button>
-            );
-          })}
-        </div>
-        <div className="tools">
-          <label className="search">
-            <IconSearch size={20}/>
-            <input ref={searchRef} type="text" placeholder="Search subjects" value={search} onChange={e=>setSearch(e.target.value)} aria-label="Search subjects" />
-            <kbd>/</kbd>
-          </label>
-          <select className="field" value={filter} onChange={e=>setFilter(e.target.value)} aria-label="Filter subjects">
-            <option value="all">All {counts.all}</option>
-            <option value="new">Not started {counts.new}</option>
-            <option value="progress">In progress {counts.progress}</option>
-            <option value="done">Completed {counts.done}</option>
-          </select>
-          <select className="field" value={sort} onChange={e=>setSort(e.target.value)} aria-label="Sort subjects">
-            <option value="default">Sort: Default</option>
-            <option value="az">Sort: A–Z</option>
-            <option value="size">Sort: Most questions</option>
-            <option value="progress">Sort: Least progress</option>
-          </select>
-        </div>
-
-        <div className="list">
-          {sorted.length===0 ? (
-            <div className="empty">
-              <b>{groupCats.length===0 ? "No subjects here yet" : "No subjects match"}</b>
-              {groupCats.length===0 ? "New subjects will appear here as soon as they're added." : "Try a different search or filter."}
-            </div>
-          ) : sorted.map(cat=>{
-            const best=(progress?.bestScores?.[cat.id]||{})["FULL"];
-            const attempted=cat.subcats.filter((_,i)=>progress?.bestScores?.[cat.id]?.[String(i)]).length;
-            const pct=cat.subcats.length?Math.round((attempted/cat.subcats.length)*100):0;
-            const st=categoryStatus(cat,progress);
-            return (
-              <Link key={cat.id} href={`/subject/${cat.id}`} className="row">
-                <span className="row-main">
-                  <b>{cat.title}</b>
-                  <small>{cat.subcats.length} chapters · {catTotal(cat).toLocaleString()} questions{best ? ` · last ${best.pct}%` : ""}</small>
-                </span>
-                {st==="done" && <span className="row-end done"><IconCheck/>Completed</span>}
-                {st==="progress" && <span className="row-end row-progress">{pct}% done<Bar pct={pct} size="thin"/></span>}
-                <IconArrowRight/>
+              <Link key={g.id} href={folderHref(g.id,cats)} className="folder" title={g.blurb}>
+                <span className="folder-top"><IconFolder size={28}/>{daily>0 && <small>{daily} today</small>}</span>
+                <b>{g.label}</b>
+                <small>{parts} · {inside.reduce((a,c)=>a+catTotal(c),0).toLocaleString()} questions</small>
               </Link>
             );
           })}
         </div>
       </section>
+      {naming && <FolderNames groups={groups} onSaved={()=>fetchSubjects({fresh:true}).then(d=>setGroups(d.groups||[]))} onClose={()=>setNaming(false)}/>}
     </>
   );
 }
@@ -246,25 +183,6 @@ function greeting(){
   return h<12?"Good morning":h<17?"Good afternoon":"Good evening";
 }
 const sessionLine=(s)=>`${sessionLabel(s)} · ${sessionPlace(s)}`;
-function catTotal(cat){ return (cat.subcats||[]).reduce((s,sc)=>s+(sc.count||0),0); }
-function sortCats(list, sort, progress){
-  const out=list.slice();
-  if(sort==="az") out.sort((a,b)=>a.title.localeCompare(b.title));
-  else if(sort==="size") out.sort((a,b)=>catTotal(b)-catTotal(a));
-  else if(sort==="progress"){
-    const done=(c)=>c.subcats.filter((_,i)=>progress?.bestScores?.[c.id]?.[String(i)]).length/(c.subcats.length||1);
-    out.sort((a,b)=>done(a)-done(b));
-  }
-  return out;
-}
-function categoryStatus(cat, progress){
-  if(!progress) return "new";
-  const scores=progress.bestScores?.[cat.id]||{};
-  const attempted=cat.subcats.filter((_,i)=>scores[String(i)]).length;
-  if(attempted===0) return "new";
-  if(attempted>=cat.subcats.length) return "done";
-  return "progress";
-}
 function overallAccuracy(p){
   if(!p || !p.stats || !p.stats.totalAnswered) return null;
   return Math.round((p.stats.totalCorrect/p.stats.totalAnswered)*100);

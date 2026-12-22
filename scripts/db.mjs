@@ -3,7 +3,7 @@
 //
 //   npm run db:check              list the subjects of each category and what is wrong (reads only)
 //   npm run db:backup             save all subjects to files in backups/ (reads only)
-//   npm run db:setup              show what setting up the three collections would do (reads only)
+//   npm run db:setup              show what setting up the collections would do (reads only)
 //   npm run db:setup -- --apply   back up, then do it
 import { mkdirSync, writeFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
@@ -79,7 +79,7 @@ async function setup(db, apply) {
     if (mine.length) console.log(`  ${plural(mine.length, "subject")} to copy: ${mine.map((s) => s.title).join(", ")}`);
   }
   const stuck = waiting.filter((s) => no.has(String(s._id)));
-  if (stuck.length) console.log(`\nNot copied until they are fixed in "${OLD}":\n${stuck.map((s) => `  ${s.title}: ${[...(GROUPS.some((g) => g.id === s.group) ? [] : ['"group" is not civil1, civil2 or nontechnical']), ...subjectProblems(s)].join("; ")}`).join("\n")}`);
+  if (stuck.length) console.log(`\nNot copied until they are fixed in "${OLD}":\n${stuck.map((s) => `  ${s.title}: ${[...(GROUPS.some((g) => g.id === s.group) ? [] : [`"group" is not ${GROUPS.map((g) => g.id).join(", ")}`]), ...subjectProblems(s)].join("; ")}`).join("\n")}`);
   if (!apply) {
     console.log(`\nNothing was changed. To do this: npm run db:setup -- --apply\nThe old collection "${OLD}" stays as it is.`);
     return;

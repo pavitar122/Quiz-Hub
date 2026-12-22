@@ -366,6 +366,17 @@ a.row:active > .icon:last-child,button.row:active > .icon:last-child{transform:t
 .sessions .row-main > a{display:block;padding:10px 0;margin:-10px 0;}
 .sessions .go-focus > .icon:first-child{color:var(--accent-ink);}
 
+.folders{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;}
+/* the tab of the folder sticks out on top, so the sheet starts lower */
+.folder{position:relative;display:flex;flex-direction:column;gap:4px;min-height:148px;margin-top:14px;padding:18px 20px 20px;border:1px solid var(--glass-edge);border-radius:0 24px 24px 24px;background:linear-gradient(150deg,color-mix(in srgb,var(--accent) 13%,transparent),transparent 65%),var(--glass);box-shadow:var(--glass-lift);transition:transform .3s var(--spring);}
+.folder::before{content:"";position:absolute;left:-1px;bottom:100%;width:42%;height:14px;border-radius:12px 12px 0 0;background:color-mix(in srgb,var(--accent) 34%,var(--bg));}
+.folder:active{transform:scale(.97);transition-duration:.08s;}
+.folder:focus-visible{border-radius:0 24px 24px 24px;}
+.folder b{margin-top:auto;font-size:19px;letter-spacing:-.015em;line-height:1.25;overflow-wrap:anywhere;text-wrap:balance;}
+.folder small{font-size:14px;color:var(--muted);}
+.folder-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:14px;color:var(--accent-ink);}
+.folder-names{max-width:480px;}
+
 .intro{display:grid;gap:8px;padding:8px 0 24px;}
 .intro .facts{font-size:15px;}
 .saved{display:flex;align-items:center;gap:8px;padding:14px 14px 14px 22px;background:var(--accent-soft);}
@@ -738,6 +749,9 @@ a.row:active > .icon:last-child,button.row:active > .icon:last-child{transform:t
   .seg button{padding:8px 4px;}
   .seg.strong button{flex-direction:column;gap:4px;min-height:68px;font-size:14px;}
   .pair{grid-template-columns:minmax(0,1fr);}
+  .folders{gap:12px;}
+  .folder{min-height:140px;padding:14px 14px 16px;}
+  .folder b{font-size:17px;}
   .starts .row:nth-child(2)::before{display:block;}
   .continue,.today,.auth > section{padding:20px;}
   .panel,.admin-stats{padding:18px 16px;}

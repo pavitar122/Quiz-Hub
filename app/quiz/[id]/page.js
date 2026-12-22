@@ -482,7 +482,7 @@ function QuizInner() {
         key={listenKey}
         queue={listen.queue}
         initial={listen.initial}
-        saveTo={user ? { catId: id, type, idx: type === "sub" ? Number(idx) : undefined, keepOrder: type !== "full" && type !== "sub" } : null}
+        saveTo={user ? { catId: id, type, idx: type === "sub" ? Number(idx) : undefined, keepOrder: type !== "full" && type !== "sub", saved: !!stored.session } : null}
         user={user}
         progress={progress}
         onPrefs={saveListenPrefs}

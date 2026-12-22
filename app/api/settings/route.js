@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getUserFromCookies } from "@/lib/auth";
 import { connectDB } from "@/lib/db";
 import { Setting, DEFAULT_DAILY_GOAL, DAILY_GOAL_MIN, DAILY_GOAL_MAX } from "@/models/Setting";
+import { FOLDER_NAME_MAX, GROUPS } from "@/lib/subject-rules.mjs";
 import { COLOR_THEME_IDS, DEFAULT_COLOR_THEME } from "@/lib/themes";
 
 export const dynamic = "force-dynamic";
@@ -30,7 +31,8 @@ export async function GET() {
   }
 }
 
-// Admin only: change the daily goal and/or the color theme.
+// Admin only: change the daily goal, the color theme and/or the folder names.
+// The names are read with the subjects, see namedGroups() in lib/questions.js.
 export async function PUT(req) {
   if (getUserFromCookies()?.role !== "admin") {
     return NextResponse.json({ error: "Admin only" }, { status: 403 });
@@ -54,6 +56,17 @@ export async function PUT(req) {
       return NextResponse.json({ error: "Unknown color theme." }, { status: 400 });
     }
     updates.colorTheme = body.colorTheme;
+  }
+  if (body.folderNames !== undefined) {
+    const names = {};
+    for (const g of GROUPS) {
+      const name = String(body.folderNames?.[g.id] ?? "").trim().replace(/\s+/g, " ");
+      if (name.length > FOLDER_NAME_MAX) {
+        return NextResponse.json({ error: `A folder name can have at most ${FOLDER_NAME_MAX} letters.` }, { status: 400 });
+      }
+      if (name && name !== g.label) names[g.id] = name;
+    }
+    updates.folderNames = names;
   }
   if (!Object.keys(updates).length) {
     return NextResponse.json({ error: "Nothing to update." }, { status: 400 });

@@ -1,7 +1,7 @@
 import mongoose from "mongoose";
 import { GROUPS } from "@/lib/subject-rules.mjs";
 
-// A subject. The three categories have a collection each (see GROUPS), so the
+// A subject. The folders have a collection each (see GROUPS), so the
 // category is not a field here: it is the collection the subject is in.
 const subjectSchema = new mongoose.Schema({
   _id: mongoose.Schema.Types.Mixed, // made by MongoDB, or typed in by hand
@@ -25,6 +25,6 @@ const subjectSchema = new mongoose.Schema({
   autoIndex: false,
 });
 
-// { civil1: Model, civil2: Model, nontechnical: Model }
+// { civil1: Model, civil2: Model, ... }
 export const Subjects = Object.fromEntries(GROUPS.map((g) =>
   [g.id, mongoose.models[g.collection] || mongoose.model(g.collection, subjectSchema, g.collection)]));

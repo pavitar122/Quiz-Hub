@@ -4,6 +4,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useRouter } from "next/navigation";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import Bar from "@/components/Bar";
+import { GROUPS } from "@/lib/subject-rules.mjs";
 import { COLOR_THEMES, applyColorTheme } from "@/lib/themes";
 import {
   IconSearch, IconMenu, IconDownload, IconPlus, IconArrowRight, IconArrowUp, IconArrowDown,
@@ -19,12 +20,9 @@ const EMPTY_FORM = {
   correct: 0,
   expl: "",
 };
-const GROUP_LABELS = {
-  civil1: "Civil 1",
-  civil2: "Civil 2",
-  nontechnical: "Non-Technical",
-};
-const GROUP_ORDER = ["civil1", "civil2", "nontechnical"];
+// Folder names; the ones admins chose replace these when the subjects are loaded.
+const GROUP_LABELS = Object.fromEntries(GROUPS.map((g) => [g.id, g.label]));
+const GROUP_ORDER = GROUPS.map((g) => g.id);
 const PAGE_SIZE = 12;
 
 const answerLetter = (q) => (q.correct < 0 ? "?" : String.fromCharCode(65 + q.correct));
@@ -286,6 +284,7 @@ export default function AdminPage() {
     fetch("/api/questions?meta=1&edit=1", { cache: "no-store" })
       .then((r) => r.json())
       .then((d) => {
+        (d.groups || []).forEach((g) => { GROUP_LABELS[g.id] = g.label; });
         setCats(d.categories || []);
         setCatsLoaded(true);
       });

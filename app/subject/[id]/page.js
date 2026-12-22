@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { deleteListen, fetchSubjects, lastSubjects, useProgress } from "@/lib/api-client";
 import { sessionHref, sessionLabel, sessionPlace } from "@/lib/listen-session";
+import { folderHref } from "@/lib/subject-list";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import Toast from "@/components/Toast";
 import {
@@ -25,6 +26,7 @@ const countOf=(sc)=>sc.questions?.length ?? sc.count ?? 0;
 export default function SubjectPage(){
   const { id } = useParams();
   const [cat,setCat]=useState(()=>lastSubjects()?.categories?.find(c=>c.id===id)||null);
+  const [outline,setOutline]=useState(()=>lastSubjects());
   const [loadError,setLoadError]=useState(null);
   const [mode,setMode]=useState("test");
   const [search,setSearch]=useState("");
@@ -49,7 +51,7 @@ export default function SubjectPage(){
   const load=(opts)=>{
     setLoadError(null);
     fetchSubjects()
-      .then(d=>setCat(cur=>cur || d.categories?.find(c=>c.id===id) || null))
+      .then(d=>{ setOutline(d); setCat(cur=>cur || d.categories?.find(c=>c.id===id) || null); })
       .catch(()=>{});
     fetch(`/api/questions?id=${id}`,opts)
       .then(r=>{ if(!r.ok) throw new Error("Could not load this subject."); return r.json(); })
@@ -69,7 +71,11 @@ export default function SubjectPage(){
     return ()=>window.removeEventListener("keydown",onKey);
   },[]);
 
-  const back = <Link href="/" className="back-link"><IconArrowLeft/>All subjects</Link>;
+  // back to the folder, or Home when this is the only subject in it
+  const folder = outline?.groups?.find(g=>g.id===cat?.group);
+  const backTo = folder ? folderHref(folder.id,outline.categories) : "/";
+  const inFolder = backTo.startsWith("/folder/");
+  const back = <Link href={inFolder ? backTo : "/"} className="back-link"><IconArrowLeft/>{inFolder ? folder.label : "All folders"}</Link>;
 
   if(loadError) return (
     <>
