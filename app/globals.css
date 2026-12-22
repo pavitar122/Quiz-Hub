@@ -2,6 +2,7 @@
    Quiz Hub — Design System v5, "Calm list", on glass
    Plain lists on see-through sheets, over soft colour taken from the
    theme. One accent colour, used for the main action and for progress.
+   Only the folders on Home have colours of their own.
    One type family.
 
    Rules worth keeping:
@@ -48,6 +49,8 @@
   --veil:color-mix(in srgb,var(--bg) 62%,transparent);
   --amb:15%;                     /* strength of the background colour */
 
+  --paper:#ffffff;               /* the papers in a folder */
+
   --r:12px;
   --r-lg:16px;
   --shadow:0 16px 48px -12px rgba(0,0,0,.28);  /* only for things that float */
@@ -87,6 +90,8 @@
   --pill:rgba(255,255,255,.17);
   --sheet:rgba(30,31,37,.9);
   --amb:18%;
+
+  --paper:#e6e8ee;
 
   --shadow:0 16px 48px -12px rgba(0,0,0,.8);
   color-scheme:dark;
@@ -366,15 +371,30 @@ a.row:active > .icon:last-child,button.row:active > .icon:last-child{transform:t
 .sessions .row-main > a{display:block;padding:10px 0;margin:-10px 0;}
 .sessions .go-focus > .icon:first-child{color:var(--accent-ink);}
 
-.folders{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;}
-/* the tab of the folder sticks out on top, so the sheet starts lower */
-.folder{position:relative;display:flex;flex-direction:column;gap:4px;min-height:148px;margin-top:14px;padding:18px 20px 20px;border:1px solid var(--glass-edge);border-radius:0 24px 24px 24px;background:linear-gradient(150deg,color-mix(in srgb,var(--accent) 13%,transparent),transparent 65%),var(--glass);box-shadow:var(--glass-lift);transition:transform .3s var(--spring);}
-.folder::before{content:"";position:absolute;left:-1px;bottom:100%;width:42%;height:14px;border-radius:12px 12px 0 0;background:color-mix(in srgb,var(--accent) 34%,var(--bg));}
+.folders{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;}
+/* A paper folder: the back sheet with its tab, two papers, and the front with
+   the name. The front is in the flow, so a long name makes the folder taller. */
+.folder{--c:var(--accent);--back:color-mix(in oklab,var(--c) 86%,#17181d);position:relative;display:flex;flex-direction:column;padding-top:71px;transition:transform .3s var(--spring);}
+/* its own colour, to find it without reading; not green or red, which mean right and wrong */
+.folder[data-folder="civil1"]{--c:#fb923c;}
+.folder[data-folder="civil2"]{--c:#7aa7ff;}
+.folder[data-folder="nontechnical"]{--c:#e98fd3;}
+.folder[data-folder="rajasthan_je"]{--c:#4cc9c4;}
+.folder::before{content:"";position:absolute;inset:27px 0 0;border-radius:0 18px 22px 22px;background:var(--back);}
+.folder-tab{position:absolute;left:0;top:0;width:46%;height:44px;padding:3px 14px 0;border-radius:14px 14px 0 0;background:var(--back);color:#14151a;font-size:14px;font-weight:700;white-space:nowrap;}
+.folder-papers::before,.folder-papers::after{content:"";position:absolute;height:80px;border-radius:8px;transform:rotate(var(--tilt));transition:transform .35s var(--spring);}
+.folder-papers::before{--tilt:-1.6deg;left:6%;right:9%;top:38px;background:color-mix(in srgb,var(--paper) 78%,var(--c));}
+/* the two lines of writing on the paper in front */
+.folder-papers::after{--tilt:1deg;left:8%;right:6%;top:45px;background:linear-gradient(rgba(20,22,40,.24) 0 0) 16px 9px/56% 4px no-repeat,linear-gradient(rgba(20,22,40,.14) 0 0) 16px 19px/76% 4px no-repeat,var(--paper);}
+.folder-front{position:relative;flex:1;display:flex;flex-direction:column;min-height:143px;padding:18px 22px 20px;border-top:1.5px solid color-mix(in oklab,var(--c) 62%,var(--bg));border-radius:16px 16px 22px 22px;background:color-mix(in oklab,var(--c) 34%,var(--bg));box-shadow:0 -8px 18px -10px rgba(0,0,0,.45);}
+.folder b{margin-top:auto;padding-top:12px;font-size:23px;font-weight:800;letter-spacing:-.02em;word-spacing:2px;line-height:1.2;overflow-wrap:anywhere;text-wrap:balance;}
+.folder small{margin-top:4px;font-size:14px;line-height:1.4;color:color-mix(in srgb,var(--ink) 84%,transparent);}
+.folder small span + span::before{content:"· ";}
+/* pressed: the folder gives way and the papers come up */
 .folder:active{transform:scale(.97);transition-duration:.08s;}
-.folder:focus-visible{border-radius:0 24px 24px 24px;}
-.folder b{margin-top:auto;font-size:19px;letter-spacing:-.015em;line-height:1.25;overflow-wrap:anywhere;text-wrap:balance;}
-.folder small{font-size:14px;color:var(--muted);}
-.folder-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:14px;color:var(--accent-ink);}
+.folder:active .folder-papers::before,.folder:active .folder-papers::after{transform:translateY(-7px) rotate(var(--tilt));}
+@media (hover:hover){.folder:hover .folder-papers::before,.folder:hover .folder-papers::after{transform:translateY(-7px) rotate(var(--tilt));}}
+.folder:focus-visible{border-radius:14px 18px 22px 22px;}
 .folder-names{max-width:480px;}
 
 .intro{display:grid;gap:8px;padding:8px 0 24px;}
@@ -723,6 +743,10 @@ sup.high{top:-1.15em;}
 @media (min-width:960px){
   .home-top{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);}
   .home-top .stats{grid-template-columns:repeat(2,minmax(0,1fr));}
+  .folders{grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;}
+  .folder-tab{width:58%;}
+  .folder-front{min-height:157px;padding:16px 16px 18px;}
+  .folder b{font-size:20px;}
   .list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px;align-items:stretch;}
   .list .row:nth-child(2)::before{display:none;}
   .list .empty{grid-column:1 / -1;}
@@ -732,6 +756,11 @@ sup.high{top:-1.15em;}
   .auth-side ul{display:grid;gap:16px;margin:8px 0 0;padding:0;list-style:none;}
   .auth-side li{display:flex;align-items:center;gap:14px;}
   .auth-side li .icon{color:var(--muted);}
+}
+/* narrow folders: subjects and questions on a line each */
+@media (min-width:960px),(max-width:640px){
+  .folder small span{display:block;}
+  .folder small span + span::before{content:none;}
 }
 /* admin: the subject list becomes a drawer */
 @media (max-width:959px){
@@ -758,9 +787,10 @@ sup.high{top:-1.15em;}
   .seg button{padding:8px 4px;}
   .seg.strong button{flex-direction:column;gap:4px;min-height:68px;font-size:14px;}
   .pair{grid-template-columns:minmax(0,1fr);}
-  .folders{gap:12px;}
-  .folder{min-height:140px;padding:14px 14px 16px;}
-  .folder b{font-size:17px;}
+  .folders{gap:14px 12px;}
+  .folder-tab{width:62%;padding:3px 12px 0;}
+  .folder-front{padding:14px 14px 16px;}
+  .folder b{font-size:18px;}
   .starts .row:nth-child(2)::before{display:block;}
   .continue,.today,.auth > section{padding:20px;}
   .panel,.admin-stats{padding:18px 16px;}

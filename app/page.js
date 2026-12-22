@@ -8,7 +8,10 @@ import Bar from "@/components/Bar";
 import { sessionHref, sessionLabel, sessionPct, sessionPlace } from "@/lib/listen-session";
 import FolderNames from "@/components/FolderNames";
 import { catTotal, folderHref } from "@/lib/subject-list";
-import { IconPlay, IconArrowRight, IconBolt, IconEdit, IconFolder } from "@/components/Icons";
+import { IconPlay, IconArrowRight, IconBolt, IconEdit, IconFolder, IconBuilding, IconBook, IconGlobe, IconPaper } from "@/components/Icons";
+
+// The picture on each folder. Its colour is in globals.css, under the same id.
+const FOLDER_ICONS={ civil1:IconBuilding, civil2:IconBook, nontechnical:IconGlobe, rajasthan_je:IconPaper };
 
 export default function HomePage(){
   const [cats,setCats]=useState(()=>lastSubjects()?.categories||[]);
@@ -163,11 +166,16 @@ export default function HomePage(){
             const inside=cats.filter(c=>c.group===g.id);
             const daily=isToday ? (progress?.dailyTestCorrect?.counts?.[g.id]||0) : 0;
             const parts=inside.length===1 ? `${inside[0].subcats.length} chapters` : `${inside.length} subjects`;
+            const Icon=FOLDER_ICONS[g.id]||IconFolder;
             return (
-              <Link key={g.id} href={folderHref(g.id,cats)} className="folder" title={g.blurb}>
-                <span className="folder-top"><IconFolder size={28}/>{daily>0 && <small>{daily} today</small>}</span>
-                <b>{g.label}</b>
-                <small>{parts} · {inside.reduce((a,c)=>a+catTotal(c),0).toLocaleString()} questions</small>
+              <Link key={g.id} href={folderHref(g.id,cats)} className="folder" data-folder={g.id} title={g.blurb}>
+                <span className="folder-tab">{daily>0 && `${daily} today`}</span>
+                <span className="folder-papers"/>
+                <span className="folder-front">
+                  <Icon size={28}/>
+                  <b>{g.label}</b>
+                  <small><span>{parts}</span> <span>{inside.reduce((a,c)=>a+catTotal(c),0).toLocaleString()} questions</span></small>
+                </span>
               </Link>
             );
           })}
