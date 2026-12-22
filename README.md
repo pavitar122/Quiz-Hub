@@ -171,6 +171,21 @@ Do not change the `id` of a subject, the order of its chapters or the `num` of a
 
 To move a subject to another folder, open it in **Admin → Subjects → Settings** and choose the other one.
 
+### Fractions
+
+In the Civil Engineering 1, Civil Engineering 2 and Rajasthan JE PYQ folders the app draws a slash in a formula as a real fraction. You type plain text:
+
+| You type | The app shows |
+|---|---|
+| `wL²/8EI`, `2/3`, `span/250` | a fraction |
+| `(a + b)/(c + d)` | a fraction, without the brackets |
+| `(1/2)MR²` | ½ and then MR². `1/2MR²` puts MR² under the line |
+| `H^(3/2)` | H with the power 3/2. The brackets are needed |
+| `stress / strain` | a fraction of words: put spaces around the slash |
+| `N/mm²`, `is/are`, `water/cement`, `w/c` | stays as it is |
+
+The rules are in `lib/fractions.mjs`. **Admin → edit a question → Preview** shows the result.
+
 ### If something is wrong
 
 Compass refuses a subject with a missing or wrong field and shows a red message. Nothing is saved until it is right.

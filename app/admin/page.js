@@ -4,7 +4,8 @@ import { useAuth } from "@/context/AuthContext";
 import { useRouter } from "next/navigation";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import Bar from "@/components/Bar";
-import { GROUPS } from "@/lib/subject-rules.mjs";
+import MathText from "@/components/MathText";
+import { GROUPS, hasMaths } from "@/lib/subject-rules.mjs";
 import { COLOR_THEMES, applyColorTheme } from "@/lib/themes";
 import {
   IconSearch, IconMenu, IconDownload, IconPlus, IconArrowRight, IconArrowUp, IconArrowDown,
@@ -1649,6 +1650,7 @@ export default function AdminPage() {
       )}
 
       <QuestionModal
+        maths={hasMaths(savedMetaForm?.group)}
         open={!!qModal}
         mode={qModal?.mode}
         chapterName={modalChapterName}
@@ -1713,6 +1715,7 @@ function QuestionModal({
   mode,
   chapterName,
   questionNum,
+  maths,
   form,
   setForm,
   formErrors = {},
@@ -1767,14 +1770,14 @@ function QuestionModal({
 
         {preview ? (
           <div className="modal-body">
-            <p className="question">{form.text || "Your question text will appear here…"}</p>
+            <p className="question">{form.text ? <MathText text={form.text} maths={maths} /> : "Your question text will appear here…"}</p>
             <div className="options answered">
               {form.options.map((opt, i) => {
                 const ok = (parseInt(form.correct) || 0) === i && !!opt.trim();
                 return (
                   <div key={i} className={`option ${ok ? "ok" : ""}`}>
                     <b>{ok ? <IconCheck size={22} /> : String.fromCharCode(65 + i)}</b>
-                    <span>{opt || `Option ${String.fromCharCode(65 + i)}`}</span>
+                    <span>{opt ? <MathText text={opt} maths={maths} /> : `Option ${String.fromCharCode(65 + i)}`}</span>
                     {ok && <small>Correct</small>}
                   </div>
                 );
@@ -1782,7 +1785,7 @@ function QuestionModal({
             </div>
             <div className="why">
               <h2>Explanation students see</h2>
-              <p>{form.expl || "—"}</p>
+              <p>{form.expl ? <MathText text={form.expl} maths={maths} /> : "—"}</p>
             </div>
           </div>
         ) : (

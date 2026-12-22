@@ -8,10 +8,12 @@ import Toast from "@/components/Toast";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import Counter from "@/components/Counter";
 import Bar from "@/components/Bar";
+import MathText from "@/components/MathText";
 import { useAuth } from "@/context/AuthContext";
 import { deleteListen, fetchListen, fetchProgress, postProgress } from "@/lib/api-client";
 import { itemKey, sessionLabel, sessionPct, sessionPlace, setOf, unpackStrokes } from "@/lib/listen-session";
 import { savePrefs } from "@/lib/prefs";
+import { hasMaths } from "@/lib/subject-rules.mjs";
 import {
   IconArrowLeft, IconArrowRight, IconStar, IconPlay, IconReplay, IconClock, IconCheck, IconX, IconTrophy,
 } from "@/components/Icons";
@@ -48,6 +50,7 @@ function QuizInner() {
   const idx = sp.get("idx");
   const resumeNow = sp.get("resume") === "1";
   const [cat, setCat] = useState(null);
+  const maths = hasMaths(cat?.group);
   const [quiz, setQuiz] = useState(null);
   const [progress, setProgress] = useState(null);
   const [toastMsg, setToastMsg] = useState("");
@@ -479,6 +482,7 @@ function QuizInner() {
     if (!cat || stored?.key !== listenKey) return <Loading />;
     if (listen?.key === listenKey) return (
       <ListenMode
+        maths={maths}
         key={listenKey}
         queue={listen.queue}
         initial={listen.initial}
@@ -554,7 +558,7 @@ function QuizInner() {
             {quiz.missed.length > 0 && <Link href={`/quiz/${id}?mode=practice&type=missed`} className="btn xl">Practice misses</Link>}
             <button className={`btn xl ${quiz.missed.length > 0 ? "secondary" : ""}`} onClick={restart}><IconReplay />Retry this set</button>
           </div>
-          <Review title="Review your misses" list={quiz.missed} />
+          <Review title="Review your misses" list={quiz.missed} maths={maths} />
         </Screen>
       );
     }
@@ -579,7 +583,7 @@ function QuizInner() {
           {wrongList.length > 0 && <button className="btn xl" onClick={retryWrong}>Retry wrong answers ({wrongList.length})</button>}
           <button className={`btn xl ${wrongList.length > 0 ? "secondary" : ""}`} onClick={restart}><IconReplay />Practice again</button>
         </div>
-        <Review title="Answered wrong at least once" list={wrongList} />
+        <Review title="Answered wrong at least once" list={wrongList} maths={maths} />
       </Screen>
     );
   }
@@ -638,7 +642,7 @@ function QuizInner() {
         {isTest && <Elapsed since={quiz.startTime} />}
         <button className={`star-btn ${marked ? "on" : ""}`} onClick={() => toggleBookmark(current)} title="Bookmark" aria-label="Bookmark question" aria-pressed={marked}><IconStar size={24} /></button>
         </div>
-        <h1 className={`question ${q.text.length > LONG_QUESTION ? "long" : ""}`}>{q.text}</h1>
+        <h1 className={`question ${q.text.length > LONG_QUESTION ? "long" : ""}`}><MathText text={q.text} maths={maths} /></h1>
         <div className={`options ${quiz.answered ? "answered" : ""}`} role="radiogroup" aria-label="Answer options">
           {q.options.map((opt, i) => {
             const ok = quiz.answered && i === q.correct;
@@ -646,7 +650,7 @@ function QuizInner() {
             return (
               <button key={i} className={`option ${ok ? (right ? "ok hit" : "ok") : no ? "no" : ""}`} onClick={() => selectOption(i)} role="radio" aria-checked={quiz.selected === i} tabIndex={quiz.answered ? -1 : 0}>
                 <b>{ok ? <IconCheck size={22} /> : no ? <IconX size={22} /> : letter(i)}</b>
-                <span>{opt}</span>
+                <span><MathText text={opt} maths={maths} /></span>
                 {ok && <small>Correct</small>}
                 {no && <small>Your answer</small>}
               </button>
@@ -657,7 +661,7 @@ function QuizInner() {
           {quiz.answered && (
             <div className="why" ref={whyRef}>
               <h2>{right ? "Correct" : `Answer: ${letter(q.correct)}`}</h2>
-              <p>{q.expl}</p>
+              <p><MathText text={q.expl} maths={maths} /></p>
               {!isTest && !right && <p>This question will come back later in this checkpoint.</p>}
             </div>
           )}
@@ -711,17 +715,17 @@ function Score({ pct, label, cheer, tag, title, text }) {
   );
 }
 
-function Review({ title, list }) {
+function Review({ title, list, maths }) {
   if (!list.length) return null;
   return (
     <section>
       <div className="head" style={{ marginBottom: 14 }}><h2>{title}</h2><span>{list.length} questions</span></div>
       {list.map(({ item: { q }, selected }, i) => (
         <div key={i} className="review">
-          <h3>{q.text}</h3>
-          <p className="mine"><IconX />Your answer: {letter(selected)}) {q.options[selected]}</p>
-          <p className="right"><IconCheck />Correct: {letter(q.correct)}) {q.options[q.correct]}</p>
-          {q.expl && <p className="expl">{q.expl}</p>}
+          <h3><MathText text={q.text} maths={maths} /></h3>
+          <p className="mine"><IconX /><span>Your answer: {letter(selected)}) <MathText text={q.options[selected]} maths={maths} /></span></p>
+          <p className="right"><IconCheck /><span>Correct: {letter(q.correct)}) <MathText text={q.options[q.correct]} maths={maths} /></span></p>
+          {q.expl && <p className="expl"><MathText text={q.expl} maths={maths} /></p>}
         </div>
       ))}
     </section>

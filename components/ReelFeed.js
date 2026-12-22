@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import Bar from "@/components/Bar";
+import MathText from "@/components/MathText";
 import ScribbleLayer, { newNote } from "@/components/ScribbleLayer";
 import { useListenSaver } from "@/hooks/useListenSaver";
 import {
@@ -20,7 +21,7 @@ const PHASES = ["question", "options", "answer", "expl"];
 const LONG_QUESTION = 130; // characters; beyond this the type steps down
 const SETTLE_MS = 160; // wait for the swipe to land before switching the audio
 
-export default function ReelFeed({ queue, initial, saveTo, lp, backHref, practiceHref, isBookmarked, onToggleBookmark, children }) {
+export default function ReelFeed({ queue, initial, saveTo, maths, lp, backHref, practiceHref, isBookmarked, onToggleBookmark, children }) {
   const total = queue.length;
   const [active, setActive] = useState(initial.start); // === total on the closing screen
   const [revealed, setRevealed] = useState(initial.revealed);
@@ -233,7 +234,7 @@ export default function ReelFeed({ queue, initial, saveTo, lp, backHref, practic
         {blanks.map((blank, i) => Math.abs(i - active) > 1 ? blank : (
           <section key={i} className="reel-slide" aria-label={`Question ${i + 1} of ${total}`}>
             <Slide
-              item={queue[i]} current={i === active}
+              item={queue[i]} maths={maths} current={i === active}
               phase={lp.isPlaying && lp.qIdx === i && i === active ? lp.phase : "idle"}
               reveal={!!revealed[i]} onReveal={() => setRevealed((r) => ({ ...r, [i]: true }))}
             >
@@ -268,20 +269,20 @@ function SaveState({ state }) {
   );
 }
 
-function Slide({ item, current, phase, reveal, onReveal, children }) {
+function Slide({ item, maths, current, phase, reveal, onReveal, children }) {
   const q = item.q;
   return (
     <div className={`reel-page ${current ? "current" : ""}`}>
       <div className="reel-content" data-phase={phase}>
         <p className="quiz-meta">{item.subName}</p>
-        <p className={`question ${q.text.length > LONG_QUESTION ? "long" : ""}`}>{q.text}</p>
+        <p className={`question ${q.text.length > LONG_QUESTION ? "long" : ""}`}><MathText text={q.text} maths={maths} /></p>
         <div className="reel-options">
           {q.options.map((opt, i) => {
             const right = reveal && i === q.correct;
             return (
               <div key={i} className={`reel-option ${right ? "right" : reveal ? "other" : ""}`}>
                 <b>{right ? <IconCheck size={24} /> : letter(i)}</b>
-                <span>{opt}</span>
+                <span><MathText text={opt} maths={maths} /></span>
               </div>
             );
           })}
@@ -289,7 +290,7 @@ function Slide({ item, current, phase, reveal, onReveal, children }) {
         {reveal ? (
           <div className="why">
             <h2>Answer: {letter(q.correct)}</h2>
-            <p>{q.expl}</p>
+            <p><MathText text={q.expl} maths={maths} /></p>
           </div>
         ) : (
           <button className="btn secondary" onClick={onReveal}>Show answer</button>
